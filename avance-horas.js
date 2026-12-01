@@ -21,5 +21,5 @@ export function mostrarAvance(horas){
       '<progress aria-label="'+nombre+'" max="'+meta+'" value="'+Math.min(meta,valor)+'"></progress>'+
       '<small>'+(pendientes?'Faltan '+pendientes+' h':avance)+'</small></span>';
   }).join('');
-  return '<strong>'+total+' h acumuladas</strong><small>'+(faltan?'Faltan '+faltan+' h para cumplir ambas metas':'Meta de 90 h cumplida')+'</small>'+filas;
+  return '<strong>'+total+' / 90 h del mes</strong><small>'+(faltan?'Faltan '+faltan+' h para cumplir ambas metas':'Meta de 90 h cumplida')+'</small>'+filas;
 }

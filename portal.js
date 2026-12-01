@@ -1,6 +1,6 @@
 import {prefijoQR} from './dependencias.js';
 import {espacio,dependencia,nombreDependencia,dominioUsuario,enlace} from './dependencias.js';
-import {acumularHoras,mostrarAvance} from './avance-horas.js?v=horas4';
+import {acumularHoras,mostrarAvance} from './avance-horas.js?v=mes21';
 import {browserLocalPersistence,browserSessionPersistence,collection,doc,getDoc,getDocs,getDocsFromServer,indexedDBLocalPersistence,initializeApp,initializeAuth,initializeFirestore,onAuthStateChanged,query,runTransaction,setDoc,signInWithEmailAndPassword,signOut,updateDoc,updatePassword,where} from './firebase-sdk-11.10.0.js';
 import {icon,navigation} from './navegacion.js?v=barrio13';
 import {cargarQR,decode,imageCanvas,renderBadge,saveBadge,badgeQR,saveRosterBadges} from './credencial.js?v=logos1';
@@ -194,6 +194,7 @@ function dashboard(view,admin,monthly){
   const metrics=(admin?metric(people.filter(p=>p.activo).length,'Jóvenes activos'):'')+metric(sum(records)+' h','Horas acreditadas')+metric(activity+' h','Actividad')+metric(learning+' h','Aprendizaje');
   const absences=records.filter(r=>r.estado==='falta').length+' injustificadas · '+records.filter(r=>r.estado==='justificada').length+' justificadas';
   view.innerHTML=hero+actions+'<div class="overview"><section class="card totals"><h3>Balance del mes</h3><div class="metrics">'+metrics+'</div><p class="absence">Faltas · '+absences+'</p></section><section class="card"><h3>Próximas actividades</h3>'+(upcoming.length?agendaList(upcoming.slice(0,3)):'<p class="empty">Sin actividades pendientes en el mes seleccionado.</p>')+'<button class="text-button" data-open="agenda">Ver calendario completo '+icon('flecha')+'</button></section></div>';
+  if(!admin&&people[0])view.querySelector('.totals').insertAdjacentHTML('beforeend','<div class="avance-horas">'+avanceMensual(people[0])+'</div>');
   if(!admin && monthly.length){
     const recientes=monthly.filter(a=>a.fecha<=stamp()).slice(-3).reverse();
     if(recientes.length)view.insertAdjacentHTML('beforeend','<section class="card"><h3>Mi asistencia reciente</h3>'+agendaList(recientes)+'<button class="text-button" data-open="agenda">Ver todas mis actividades</button></section>');
@@ -314,25 +315,17 @@ async function actividadesDelPerfil(root,p,reload){
 function avisoFaltas(p,mes){
   const n=p.faltasPorMes?.[mes]||0;
   const nivel=n>=limiteFaltas?'falta':n===limiteFaltas-1?'pendiente':'sin_registro';
-  const detalle=!p.activo?' · Inactivo':n>=limiteFaltas?' · Revisar baja':n===limiteFaltas-1?' · A una del límite':'';
+  const detalle=!p.activo?' · Inactivo':n>=limiteFaltas?' · Revisar baja':n===limiteFaltas-1?' · Máximo mensual alcanzado':'';
   return etiqueta(nivel,n+(n===1?' falta injustificada':' faltas injustificadas')+detalle);
 }
-// Las tarjetas comparten la consulta mientras se usa la misma versión del expediente.
-const avancesDirectorio=new WeakMap();
-function horasDelPrograma(persona){
-  if(!avancesDirectorio.has(persona)){
-    const ref=collection(espacio(db),'participantes',persona.id,'registros');
-    const lectura=getDocsFromServer(query(ref,where('estado','==','presente')))
-      .then(resultado=>acumularHoras(resultado.docs.map(d=>d.data())))
-      .catch(error=>{avancesDirectorio.delete(persona);throw error});
-    avancesDirectorio.set(persona,lectura);
-  }
-  return avancesDirectorio.get(persona);
+function avanceMensual(persona){
+  const filas=records.filter(r=>r.person===persona.id&&r.fecha?.startsWith(selectedMonth+'-'));
+  return mostrarAvance(acumularHoras(filas));
 }
 function directory(view,reload){
   const person=people.find(p=>p.id===profileId);
   if(person){
-    view.innerHTML='<button class="light" id="backDirectory">← Volver al directorio</button><section class="profile-head">'+avatar(person)+'<div><h3>'+escape(person.nombre)+'</h3><p>Usuario · <strong>'+escape(person.usuarioAcceso||person.usuario)+'</strong></p></div></section><div class="quick profile-controls"><button id="profileEdit">Editar expediente</button><button class="light" id="profileAccess" '+(person.activo?'':'disabled')+'>Generar contraseña temporal</button><button id="profileHours" '+(person.activo?'':'disabled')+'>Sumar horas</button><button class="light" data-task="qr">Escanear QR</button><button type="button" id="profileAttendance">Pasar lista individual</button></div><section id="perfilAsistencia" class="card"></section><section class="card"><h3>Datos del joven</h3>'+personFields(person)+'<p><strong>'+sum(records.filter(r=>r.person===person.id))+' h</strong> acreditadas en el mes seleccionado</p></section><div id="profileBadge"></div><section id="profileEditor" hidden></section>';
+    view.innerHTML='<button class="light" id="backDirectory">← Volver al directorio</button><section class="profile-head">'+avatar(person)+'<div><h3>'+escape(person.nombre)+'</h3><p>Usuario · <strong>'+escape(person.usuarioAcceso||person.usuario)+'</strong></p></div></section><div class="quick profile-controls"><button id="profileEdit">Editar expediente</button><button class="light" id="profileAccess" '+(person.activo?'':'disabled')+'>Generar contraseña temporal</button><button id="profileHours" '+(person.activo?'':'disabled')+'>Sumar horas</button><button class="light" data-task="qr">Escanear QR</button><button type="button" id="profileAttendance">Pasar lista individual</button></div><section id="perfilAsistencia" class="card"></section><section class="card"><h3>Datos del joven</h3>'+personFields(person)+'<div class="avance-horas">'+avanceMensual(person)+'</div></section><div id="profileBadge"></div><section id="profileEditor" hidden></section>';
     const mes=selectedMonth;
     const periodo=new Date(mes+'-15T12:00:00').toLocaleString('es-MX',{month:'long',year:'numeric'});
     el('perfilAsistencia').insertAdjacentHTML('beforebegin','<section class="card"><h3>Faltas de '+escape(periodo)+'</h3>'+avisoFaltas(person,mes)+(person.activo&&(person.faltasPorMes?.[mes]||0)>=limiteFaltas?' <button id="bajaMensual">Dar de baja por faltas</button>':'')+'</section>');
@@ -387,7 +380,7 @@ function directory(view,reload){
     el('backDirectory').onclick=()=>{if(!guard())return;dirty=false;profileId='';draw(true);el('findPerson').focus()};
     return;
   }
-  view.innerHTML='<label>Buscar joven<input type="search" id="findPerson" placeholder="Nombre, usuario o comunidad"></label><label>Faltas del mes<select id="riesgoMes"><option value="">Todos los jóvenes</option><option value="3">A una del límite (3)</option><option value="4">Revisar baja (4 o más)</option></select></label><button hidden type="button" id="reintentarHoras">Reintentar carga de horas</button><div id="cards" class="people-grid"></div><div id="rosterTools"></div>';
+  view.innerHTML='<label>Buscar joven<input type="search" id="findPerson" placeholder="Nombre, usuario o comunidad"></label><label>Faltas del mes<select id="riesgoMes"><option value="">Todos los jóvenes</option><option value="3">Máximo mensual alcanzado (3)</option><option value="4">Revisar baja (4 o más)</option></select></label><div id="cards" class="people-grid"></div><div id="rosterTools"></div>';
   view.insertAdjacentHTML('afterbegin','<section class="card"><h3>Gafetes del padrón</h3><p>Cuatro por hoja carta, de 8.5 × 11.5 cm. Imprime al 100 %. Los inactivos aparecen identificados.</p><button id="printRoster">Descargar todos los gafetes</button><span role="status" id="printProgress"></span></section>');
   const print=el('printRoster'),progress=el('printProgress');
   print.disabled=!people.length;
@@ -414,32 +407,12 @@ function directory(view,reload){
     directoryQuery=search.value;
     const nivel=el('riesgoMes').value;
     const matches=people.filter(p=>Boolean(p.activo)!==mostrarBajas).filter(p=>!nivel||(p.activo&&(nivel==='3'?p.faltasPorMes?.[selectedMonth]===3:p.faltasPorMes?.[selectedMonth]>=limiteFaltas))).filter(p=>fold([p.nombre,p.usuario,p.comunidad].join(' ')).includes(fold(directoryQuery)));
-    el('cards').innerHTML=matches.map(p=>'<button type="button" class="directory-person" data-person="'+escape(p.id)+'">'+avatar(p)+'<span><strong>'+escape(p.nombre)+'</strong><small>Usuario · '+escape(p.usuario)+'</small><small>'+escape(p.comunidad||'Comunidad pendiente')+' · '+sum(records.filter(r=>r.person===p.id))+' h este mes</small>'+avisoFaltas(p,selectedMonth)+'<span class="avance-horas">Cargando horas del programa…</span>'+'</span><b aria-hidden="true">›</b></button>').join('')||'<p>No se encontraron participantes.</p>';
-    const tarjetas=[...el('cards').querySelectorAll('[data-person]')];
-    async function cargar(){
-      while(tarjetas.length){
-        const tarjeta=tarjetas.shift();
-        if(!tarjeta.isConnected)return;
-        const persona=people.find(p=>p.id===tarjeta.dataset.person);
-        const zona=tarjeta.querySelector('.avance-horas');
-        try{
-          const horas=await horasDelPrograma(persona);
-          if(tarjeta.isConnected)zona.innerHTML=mostrarAvance(horas);
-        }catch{
-          if(tarjeta.isConnected){
-            zona.textContent='Horas pendientes de consulta.';
-            el('reintentarHoras').hidden=false;
-          }
-        }
-      }
-    }
-    el('reintentarHoras').hidden=true;
-    for(let i=0;i<Math.min(4,matches.length);i++)void cargar();
+    el('cards').innerHTML=matches.map(p=>'<button type="button" class="directory-person" data-person="'+escape(p.id)+'">'+avatar(p)+'<span><strong>'+escape(p.nombre)+'</strong><small>Usuario · '+escape(p.usuario)+'</small><small>'+escape(p.comunidad||'Comunidad pendiente')+' · '+sum(records.filter(r=>r.person===p.id))+' h este mes</small>'+avisoFaltas(p,selectedMonth)+'<span class="avance-horas">'+avanceMensual(p)+'</span>'+'</span><b aria-hidden="true">›</b></button>').join('')||'<p>No se encontraron participantes.</p>';
     el('cards').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{
       if(!guard())return;dirty=false;profileId=b.dataset.person;draw(true);el('backDirectory').focus();window.scrollTo(0,0);
     });
   }
-  el('reintentarHoras').onclick=filter;filter();search.oninput=filter;el('riesgoMes').onchange=filter;
+  filter();search.oninput=filter;el('riesgoMes').onchange=filter;
 }
 function activityInputs(){
   return field('Nombre de la actividad','title')+field('Fecha','date','date')+'<label>Hora<input name="time" type="time"></label><label>Lugar<input name="place"></label>'+select('Tipo de horas','category',categories)+field('Horas por joven','hours','number','min="0" max="24" step="1"')+'<label>Descripción<textarea name="description"></textarea></label>';
