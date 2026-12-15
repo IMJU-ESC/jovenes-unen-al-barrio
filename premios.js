@@ -317,24 +317,31 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       show();
     }
 
-    function printAwards(state){
+    function printAwards(state,special=false){
+      const titles=special?["Embajador Juventud 2030 del Año","Mejor Prestadora de Servicio Matutino","Mejor Prestadora de Servicio Vespertino"]:premios.map(([name])=>name);
       const folder='./premios-2026/';
-      const bundle=folder+'Barrio-Awards-2026.pdf';
-      screen('<p class="aw-label">Barrio Awards · 2026</p><h2>Imprimir premios</h2>'+
+      const bundle=folder+(special?'Premios-extraoficiales-2026.pdf':'Barrio-Awards-2026.pdf');
+      screen('<p class="aw-label">Barrio Awards · 2026</p><h2>'+(special?'Premios extraoficiales':'Imprimir premios')+'</h2><div class="aw-filters" role="group" aria-label="Tipo de premio"></div>'+
         '<div class="aw-print"><p>Abre el PDF y elige Imprimir. Usa papel opalina tamaño carta, orientación vertical, a una cara y al 100 %. Recorta por las marcas exteriores.</p>'+
-        '<div class="aw-pdf-links"><a target="_blank" rel="noopener" href="'+bundle+'">Imprimir los 10 premios</a>'+
+        '<div class="aw-pdf-links"><a target="_blank" rel="noopener" href="'+bundle+'">Imprimir los '+titles.length+' premios</a>'+
         '<a href="'+bundle+'" download>Descargar PDF</a></div>'+
-        '<p class="aw-print-info">5 hojas · 2 premios por hoja · 18.4 × 12 cm cada uno</p>'+
-        '<label>Premio individual<select>'+premios.map(([name],i)=>'<option value="'+(i+1)+'">'+escape(name)+'</option>').join('')+'</select></label>'+
+        '<p class="aw-print-info">'+(special?'2 hojas · 3 premios fuera de votación':'5 hojas · 2 premios por hoja')+' · 18.4 × 12 cm cada uno</p>'+
+        '<label>Premio individual<select>'+titles.map((name,i)=>'<option value="'+(i+1)+'">'+escape(name)+'</option>').join('')+'</select></label>'+
         '<img class="aw-proof" alt="">'+
         '<div class="aw-pdf-links"><a class="aw-single" target="_blank" rel="noopener">Imprimir este premio</a>'+
         '<a class="aw-save" download>Descargar PDF</a></div>'+
         '<p class="aw-print-info">1 premio en la mitad superior de la hoja. Sin nombres ni resultados.</p></div>');
+      const filters=body.querySelector('.aw-filters');
+      for(const [i,label] of ['De la votación (10)','Extraoficiales (3)'].entries()){
+        const tab=control(label,()=>{if(special!==Boolean(i))printAwards(state,Boolean(i))});
+        tab.setAttribute('aria-pressed',String(special===Boolean(i)));
+        filters.append(tab);
+      }
       const select=body.querySelector('select');
       const proof=body.querySelector('.aw-proof');
       function update(){
-        const file=folder+'premio-'+String(select.value).padStart(2,'0');
-        proof.alt='Vista previa de '+premios[Number(select.value)-1][0];
+        const file=folder+(special?'especial-':'premio-')+String(select.value).padStart(2,'0');
+        proof.alt='Vista previa de '+titles[Number(select.value)-1];
         proof.src=file+'.webp';
         body.querySelector('.aw-single').href=file+'.pdf';
         body.querySelector('.aw-save').href=file+'.pdf';
