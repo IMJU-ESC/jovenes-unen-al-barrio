@@ -617,3 +617,11 @@ body:not([data-marca]) #login nav a:first-child,body[data-marca=mujer] #login na
 }
 
 .aw-stage .aw-frame.aw-dim .aw-label{animation:awFade .7s 2.6s both}
+/* Impresión de reconocimientos de la posada */
+.aw-print .aw-pdf-links{display:flex;flex-wrap:wrap;gap:10px}
+.aw-print .aw-pdf-links a{display:grid;align-items:center;text-align:center;min-height:50px;padding:12px 18px;border-radius:14px;background:linear-gradient(115deg,#efbd6e,#fff4c6 45%,#efc37b);color:#321833;text-decoration:none;font-weight:750;flex:2 1 190px}
+.aw-print .aw-pdf-links a[download]{background:#ffffff10;color:#fff7e9;border:1px solid #ffeab566;flex:1 1 130px}
+.aw-print a:focus-visible{outline:3px solid #80f4ff;outline-offset:2px}
+.awards .aw-print-info{font-size:.9rem;text-align:center;color:#f4dfbc}
+.aw-print label{display:block;font-weight:700;border-top:1px solid #ffeab544;padding-top:18px;color:var(--oro)}
+.aw-print .aw-proof{display:block;margin:16px auto;width:100%;max-width:530px;aspect-ratio:184/120;object-fit:contain;background:#fff;color:#321833;box-shadow:0 8px 24px #11091555}
