@@ -90,16 +90,25 @@ async function handle(db, uid, body, key) {
       if (admin) return {phase:poll.phase, total:poll.receipts.length, adminVoted:voted};
       return {open:poll.phase === 'open', voted:!demo && voted, demo};
     }
-    if (['open','pause','close','archive','results'].includes(operation)) {
+    if (['open','pause','close','archive','results','printSummary'].includes(operation)) {
       check(admin,403,'Solo coordinación puede realizar esta acción.');
-      if (operation === 'results') {
-        check(['closed','archived'].includes(poll.phase),409,'Primero cierra la votación.');
+      if (operation === 'results' || operation === 'printSummary') {
+        if(operation==='results')check(['closed','archived'].includes(poll.phase),409,'Primero cierra la votación.');
         // Filtrar también nominaciones de prueba que se recibieron antes de esta versión.
         const roster = await tx.get(profiles.select(...profileFields));
         const excluded = new Set(roster.docs.filter(d=>exampleAccount(d.data())).map(d=>'id:'+d.id));
         const counts = poll.counts.map(group=>Object.fromEntries(
           Object.entries(group).filter(([candidate])=>!excluded.has(candidate))
         ));
+        // Solo la cantidad de reconocimientos para el primer lugar, sin datos de la boleta.
+        if(operation==='printSummary'){
+          const copies=counts.map(group=>{
+            const votes=Object.values(group);
+            const top=Math.max(0,...votes);
+            return top>0 ? votes.filter(n=>n===top).length : 0;
+          });
+          return {phase:poll.phase,copies};
+        }
         const result={total:poll.receipts.length, adminVoted:voted, counts};
         if(body.ceremony===true)result.specials=galaSpecials();
         return result;

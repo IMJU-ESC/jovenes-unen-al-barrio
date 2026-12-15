@@ -51,9 +51,11 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
   button.type='button';
   button.textContent='Barrio Awards 2026 · Administrar';
   let demo=false;
+  let directSummary=admin && home && new URLSearchParams(location.search).get('premios')==='empates';
   if(home){
     const state=await request('status');
-    if(admin && state.phase==='archived')return;
+    if(admin && state.phase==='archived' && !directSummary)return;
+    if(directSummary && state.phase==='archived')button.hidden=true;
     if(!host.isConnected)return;
     demo=!admin && state.demo===true;
     if(demo){
@@ -352,6 +354,36 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       control('Volver a administración',()=>panel(state),true);
     }
 
+    async function printSummary(){
+      const {phase,copies}=await request('printSummary');
+      if(!Array.isArray(copies)||copies.length!==premios.length||!copies.every(n=>Number.isSafeInteger(n)&&n>=0)){
+        throw Error('No se pudo comprobar el número de premios. Vuelve a intentarlo.');
+      }
+      const final=['closed','archived'].includes(phase);
+      const extra=copies.reduce((sum,n)=>sum+Math.max(0,n-1),0);
+      const total=copies.reduce((sum,n)=>sum+n,0)+specialTitles.length;
+      const ties=copies.filter(n=>n>1).length;
+      const zero=copies.filter(n=>n===0).length;
+      const label=phase==='draft'?'Votación por abrir':final?'Conteo definitivo':'Conteo provisional · Puede cambiar';
+      const overview=ties?(ties===1?'1 categoría con empate':ties+' categorías con empate'):(zero===copies.length?'Aún no hay votos':'Sin empates en primer lugar');
+      const rows=(test)=>copies.map((n,i)=>{
+        if(!test(n))return '';
+        const file='./premios-2026/premio-'+String(i+1).padStart(2,'0')+'.pdf';
+        return '<li><div><b>'+escape(premios[i][0])+'</b><small>'+
+          (n>1?n+' reconocimientos en total · '+(n===2?'1 copia extra':(n-1)+' copias extra'):n?'1 reconocimiento':'Sin votos válidos')+
+          '</small></div>'+(n?'<a href="'+file+'" target="_blank" rel="noopener" aria-label="Abrir PDF de '+escape(premios[i][0])+'">Abrir PDF</a>':'')+'</li>';
+      }).join('');
+      screen('<p class="aw-label">'+label+'</p><h2>'+overview+'</h2>'+
+        '<div class="aw-stats"><b>'+extra+'<small>Copias extra</small></b><b>'+total+'<small>Premios en total</small></b></div>'+
+        '<p>El total incluye los 3 premios especiales. Solo cuentan los empates en primer lugar.</p>'+
+        (ties?'<div class="aw-copy-box"><h3>Para imprimir de nuevo</h3><p>Si ya imprimiste un juego completo, abre cada PDF e imprime solo las copias extra indicadas.</p><ul class="aw-copies">'+rows(n=>n>1)+'</ul></div>':'')+
+        (zero?'<ul class="aw-copies">'+rows(n=>n===0)+'</ul>':'')+
+        (copies.some(n=>n===1)?'<details class="aw-guide"><summary>Categorías con un reconocimiento</summary><ul class="aw-copies">'+rows(n=>n===1)+'</ul></details>':'')+
+        '<div class="aw-print"><div class="aw-pdf-links"><a target="_blank" rel="noopener" href="./premios-2026/Barrio-Awards-2026.pdf">10 premios de la votación</a><a target="_blank" rel="noopener" href="./premios-2026/Premios-extraoficiales-2026.pdf">3 premios especiales</a></div></div>');
+      if(!final)control('Actualizar conteo',()=>run(printSummary));
+      control('Volver a administración',()=>run(async()=>panel(await request('status'))),true);
+    }
+
     function panel(state){
       const labels={draft:'Por abrir',paused:'En pausa',open:'Votación abierta',closed:'Votación cerrada',archived:'Gala archivada'};
       const tips={
@@ -369,6 +401,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       if(state.adminVoted)body.insertAdjacentHTML('beforeend','<p class="aw-official">✓ Voto de coordinación incluido en el total</p>');
       else if(state.phase==='open')control('Emitir mi voto oficial',()=>run(()=>ballot()));
       control('Ver quién votó y quién falta',()=>run(()=>participation()),true);
+      control('Ver empates sin nombres',()=>run(printSummary));
       control('Imprimir premios',()=>printAwards(state),true);
       if(['closed','archived'].includes(state.phase)){
         control('Iniciar ceremonia',()=>run(async()=>{
@@ -380,7 +413,10 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
           if(home)button.remove();
           panel(archived);
         }),true);
-        control('Consultar resultados privados',()=>run(async()=>{
+        control('Revelar nombres y votos',()=>run(async()=>{
+          if(!confirm('Esta pantalla revela a los ganadores y los votos de cada categoría. ¿Quieres verlos? Para preparar reconocimientos sin saber quién ganó, pulsa Cancelar y elige «Ver empates sin nombres».')){
+            message.textContent='';return;
+          }
           const results=await request('results');
           const groups=ranking(results.counts,people);
           screen('<h2>Resultados privados</h2><p>'+results.total+' boletas'+(results.adminVoted?' (incluida la de coordinación)':'')+'. Porcentajes sobre los votos de cada premio.</p>');
@@ -576,32 +612,70 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       function title(i){
         const html=i<offset?heading(i):'<p class="aw-label">Reconocimiento especial · '+(i+1)+' de '+total+'</p><h2>'+lineup[i][0]+'</h2><p>'+lineup[i][1]+'</p>';
         scene('title',html,i===0?intro:i===offset?interlude:()=>outcome(i-1));
-        cue(i>=offset || groups[i].length?'Presentar nominaciones':'Continuar',()=>nominees(i));
+        cue(i>=offset || groups[i].length?'Presentar nominaciones':'Continuar',()=>present(i));
         if(i && !(specialOnly && i===offset))cue('Premio anterior',()=>title(i-1),true);
       }
       function portraits(list){
         return '<div class="aw-names">'+list.map((p,j)=>'<div style="--delay:'+Math.min(j*.22,1)+'s">'+
           avatar(p)+'<strong>'+escape(p.nombre)+'</strong></div>').join('')+'</div>';
       }
+      function monogram(name){
+        const letters=name.trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('');
+        return '<span aria-hidden="true" class="aw-monogram">'+escape(letters)+'</span>';
+      }
       function medallions(names){
-        return '<div class="aw-names aw-medals">'+names.map((name,j)=>{
-          const letters=name.trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('');
-          return '<div style="--delay:'+j*.24+'s"><span aria-hidden="true" class="aw-monogram">'+escape(letters)+'</span><strong>'+escape(name)+'</strong></div>';
-        }).join('')+'</div>';
+        return '<div class="aw-names aw-medals">'+names.map((name,j)=>
+          '<div style="--delay:'+j*.24+'s">'+monogram(name)+'<strong>'+escape(name)+'</strong></div>').join('')+'</div>';
       }
       const award=i=>'<p class="aw-label">'+lineup[i][0]+'</p>';
-      function nominees(i){
-        let cards;
-        if(i>=offset){
-          cards=medallions(specials[i-offset].nominees);
-        }else{
-          const group=groups[i];
-          if(!group.length){outcome(i);return}
-          const list=group.filter((r,n)=>n<3 || r.votos===group[2].votos).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-          cards=portraits(list);
+      // Cada integrante recibe el mismo tiempo y el mismo tratamiento visual.
+      // La posición al presentar nunca indica cuántos votos obtuvo.
+      function castFor(i){
+        if(i>=offset)return specials[i-offset].nominees.map(nombre=>({nombre}));
+        const group=groups[i];
+        return group.filter((r,n)=>n<3 || r.votos===group[2].votos)
+          .sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+      }
+      const wings='<svg viewBox="0 0 600 240" class="aw-wings" aria-hidden="true" fill="none" stroke="currentColor">'+
+        [false,true].map(mirror=>'<g transform="'+(mirror?'translate(600 0) scale(-1 1)':'translate(0 0)')+'">'+
+          Array.from({length:14},(_,n)=>'<path d="M278 207 L'+(26+n*13)+' '+(139-n*8)+' L'+(7+n*14)+' '+(131-n*8)+'" opacity="'+(.32+n*.042)+'"/>').join('')+
+          '<path d="M272 209 Q198 199 186 111 M266 213 Q187 201 182 133" stroke-width="1.6"/>'+
+          Array.from({length:9},(_,n)=>'<path transform="translate(298,98) rotate('+(78-n*8)+') translate(0,116)" fill="currentColor" d="M0 0Q-12 8 -15 24Q-2 16 0 0Z"/>').join('')+
+          '<path d="M151 18l3 10 10 3-10 3-3 10-3-10-10-3 10-3Z" fill="currentColor"/></g>').join('')+'</svg>';
+      function spotlight(i,list,j,hold=false){
+        const person=list[j];
+        const next=()=>j+1<list.length?spotlight(i,list,j+1):nominees(i,list);
+        const prev=()=>j?spotlight(i,list,j-1,true):title(i);
+        const portrait=i>=offset?monogram(person.nombre):avatar(person);
+        const counter=String(j+1).padStart(2,'0')+' / '+String(list.length).padStart(2,'0');
+        scene('solo',award(i)+'<div class="aw-spot">'+wings+'<div class="aw-portrait">'+portrait+'</div></div>'+
+          '<h2 class="aw-cast-name">'+escape(person.nombre)+'</h2>'+
+          '<div class="aw-position">Nominación &nbsp; '+counter+'</div>',prev);
+        const picture=body.querySelector('.aw-portrait img');
+        if(picture){
+          picture.loading='eager';
+          picture.onerror=()=>{if(picture.isConnected)picture.replaceWith(document.createTextNode(person.nombre.trim().charAt(0)))};
         }
-        scene('nominees',award(i)+'<h2>'+(i>offset?'Nominadas':i===offset?'Nominados':'Nominaciones')+'</h2>'+cards,()=>title(i));
+        chime([[392,0,1.8,.052],[587.33,.13,1.8,.046],[783.99,.4,2,.04]]);
+        cue(j+1===list.length?'Ver al grupo':'Siguiente nominación',next);
+        cue('Volver',prev,true);
+        if(!hold)after(4000,next);
+      }
+      function present(i){
+        const list=castFor(i);
+        if(!list.length){outcome(i);return}
+        spotlight(i,list,0);
+      }
+      function nominees(i,list=castFor(i)){
+        const cards=i>=offset?medallions(list.map(p=>p.nombre)):portraits(list);
+        scene('nominees',award(i)+'<h2>'+(i>offset?'Nominadas':i===offset?'Nominados':'Nominaciones')+'</h2>'+cards,
+          ()=>spotlight(i,list,list.length-1,true));
+        const gallery=body.querySelector('.aw-names');
+        if(list.length>3)gallery.classList.add('aw-ensemble');
+        if(list.length>8)gallery.classList.add('aw-many');
+        chime([[392,0,1.5,.04],[493.88,.1,1.5,.05],[587.33,.23,1.6,.055],[784,.45,2,.055]]);
         cue('Pasar al sobre',()=>envelope(i));
+        cue('Repetir nominaciones',()=>present(i),true);
         cue('Leer la categoría',()=>title(i),true);
       }
       function envelope(i){
@@ -670,7 +744,16 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       }
       if(specialOnly)interlude();else intro();
     }
-    if(admin)run(async()=>panel(await request('status')));
+    if(directSummary){
+      directSummary=false;
+      run(printSummary);
+    }else if(admin)run(async()=>panel(await request('status')));
     else run(ballot);
   };
+  if(directSummary){
+    button.click();
+    const url=new URL(location.href);
+    url.searchParams.delete('premios');
+    history.replaceState(history.state,'',url);
+  }
 }
