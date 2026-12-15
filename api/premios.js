@@ -67,10 +67,11 @@ async function handle(db, uid, body, key) {
     }
     const demo = fernandoDemo(profile);
     const poll = decode(await tx.get(ref), key);
+    // Todos los accesos de coordinación comparten el único comprobante ADMIN.
     const receipt = receiptFor(id);
     const voted = poll.receipts.includes(receipt);
     if (operation === 'status') {
-      if (admin) return {phase:poll.phase, total:poll.receipts.length};
+      if (admin) return {phase:poll.phase, total:poll.receipts.length, adminVoted:voted};
       return {open:poll.phase === 'open', voted:!demo && voted, demo};
     }
     if (['open','pause','close','archive','results'].includes(operation)) {
@@ -83,13 +84,13 @@ async function handle(db, uid, body, key) {
         const counts = poll.counts.map(group=>Object.fromEntries(
           Object.entries(group).filter(([candidate])=>!excluded.has(candidate))
         ));
-        return {total:poll.receipts.length, counts};
+        return {total:poll.receipts.length, adminVoted:voted, counts};
       }
       const allowed = {open:['draft','paused'], pause:['open'], close:['open','paused'], archive:['closed']};
       check(allowed[operation].includes(poll.phase),409,'El estado cambió. Actualiza el panel.');
       poll.phase = {open:'open',pause:'paused',close:'closed',archive:'archived'}[operation];
       tx.set(ref,encode(poll,key));
-      return {phase:poll.phase, total:poll.receipts.length};
+      return {phase:poll.phase, total:poll.receipts.length, adminVoted:voted};
     }
     if (operation==='participation') {
       check(admin,403,'Solo coordinación puede consultar la participación.');
@@ -99,15 +100,15 @@ async function handle(db, uid, body, key) {
         nombre:d.data().nombre,
         voted:receipts.has(receiptFor(d.id))
       })).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-      return {people, phase:poll.phase, total:poll.receipts.length};
+      return {people, phase:poll.phase, total:poll.receipts.length, adminVoted:voted};
     }
     if (admin && operation==='preview') {
       const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));
       return {ids:roster.docs.filter(d=>eligible(d.data())).map(d=>d.id)};
     }
-    check(!admin && poll.phase === 'open',403,'La votación no está abierta.');
+    check((!admin || operation==='vote') && poll.phase === 'open',403,'La votación no está abierta.');
     if (demo) check(['list','photos'].includes(operation),403,'La vista de prueba no registra votos.');
-    if (operation === 'vote' && voted) return {voted:true};
+    if (operation === 'vote' && voted) return {voted:true, alreadyRecorded:true};
     check(demo || !voted,409,'Tu participación ya quedó registrada.');
     if (operation === 'list') {
       const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));

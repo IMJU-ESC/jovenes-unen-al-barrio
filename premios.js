@@ -191,7 +191,10 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         else if(loadPhotos)pending.add(person.id);
       }
       function banner(){
-        if(!preview)return;
+        if(!preview){
+          if(admin)body.insertAdjacentHTML('afterbegin','<div class="aw-official">✦ Voto oficial de coordinación · Una sola boleta</div>');
+          return;
+        }
         const back=document.createElement('button');
         back.type='button';back.className='aw-back aw-preview';
         back.textContent=demo ? (simulated?'Prueba con nombres ficticios · Salir':'Prueba sin enviar votos · Salir') : 'Vista previa · Volver a administración';
@@ -263,10 +266,18 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
           control('Terminar vista previa',exitPreview);
           return;
         }
-        control('Confirmar y enviar mi voto secreto',()=>run(async()=>{
-          await request('vote',{votes});
-          dirty=false;button.disabled=true;button.textContent='Barrio Awards 2026 · Voto recibido';
-          screen('<h2>¡Listo, plebe!</h2><p>Tus 10 elecciones quedaron registradas. Nos vemos en la posada.</p>');
+        control(admin?'Confirmar mi voto oficial':'Confirmar y enviar mi voto secreto',()=>run(async()=>{
+          if(admin && !confirm('¿Enviar la única boleta oficial de coordinación? Las 10 elecciones contarán y no podrás cambiarlas.')){message.textContent='';return}
+          const {alreadyRecorded}=await request('vote',{votes});
+          dirty=false;
+          const title=alreadyRecorded?'El voto ya estaba registrado':admin?'Voto oficial recibido':'¡Listo, plebe!';
+          screen('<div class="aw-seal" aria-hidden="true">✓</div><h2>'+title+'</h2><p>'+
+            (alreadyRecorded?'Se conservó la primera boleta. No se agregó otro voto.':'Tus 10 elecciones quedaron registradas. Nos vemos en la posada.')+'</p>');
+          if(admin){
+            control('Volver a administración',()=>run(async()=>panel(await request('status'))));
+            return;
+          }
+          button.disabled=true;button.textContent='Barrio Awards 2026 · Voto recibido';
           control('Volver al inicio',close);
         }));
       }
@@ -275,10 +286,10 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
     }
 
     async function participation(filter='all',query=''){
-      const {people:roster,phase,total}=await request('participation');
+      const {people:roster,phase,total,adminVoted}=await request('participation');
       const voted=roster.filter(p=>p.voted).length;
       const pending=roster.length-voted;
-      screen('<h2>Participación</h2><p>'+voted+' de '+roster.length+' jóvenes activos ya votaron. Las elecciones son secretas.</p>'+
+      screen('<h2>Participación</h2><p>'+voted+' de '+roster.length+' jóvenes activos ya votaron. Las elecciones son secretas.</p><p class="aw-official">Coordinación · '+(adminVoted?'Ya votó':'Sin voto registrado')+'</p>'+
         '<div class="aw-filters" role="group" aria-label="Filtrar participación">'+
         '<button data-filter="all">Todos ('+roster.length+')</button>'+
         '<button data-filter="yes">Ya votaron ('+voted+')</button>'+
@@ -301,7 +312,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       for(const b of filters)b.onclick=()=>{filter=b.dataset.filter;show()};
       search.oninput=show;
       const actions=body.querySelector('.aw-follow');
-      actions.append(control('Volver',()=>panel({phase,total}),true),
+      actions.append(control('Volver',()=>panel({phase,total,adminVoted}),true),
         control('Actualizar lista',()=>run(()=>participation(filter,search.value))));
       show();
     }
@@ -316,10 +327,12 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         archived:'La ceremonia y los resultados están disponibles en Accesos.'
       };
       screen('<p class="aw-label">IMJU Escuinapa · Coordinación</p><h2>'+labels[state.phase]+'</h2>'+
-        '<div class="aw-stats"><b>'+state.total+'<small>Participantes</small></b><b>10<small>Premios</small></b></div><p>'+tips[state.phase]+'</p>');
+        '<div class="aw-stats"><b>'+state.total+'<small>Boletas recibidas</small></b><b>10<small>Premios</small></b></div><p>'+tips[state.phase]+'</p>');
       function change(action){
         run(async()=>panel(await request(action)));
       }
+      if(state.adminVoted)body.insertAdjacentHTML('beforeend','<p class="aw-official">✓ Voto de coordinación incluido en el total</p>');
+      else if(state.phase==='open')control('Emitir mi voto oficial',()=>run(()=>ballot()));
       control('Ver quién votó y quién falta',()=>run(()=>participation()),true);
       if(['closed','archived'].includes(state.phase)){
         control('Iniciar ceremonia',()=>run(async()=>{
@@ -334,7 +347,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         control('Consultar resultados privados',()=>run(async()=>{
           const results=await request('results');
           const groups=ranking(results.counts,people);
-          screen('<h2>Resultados privados</h2><p>'+results.total+' participantes. Porcentajes sobre los votos de cada premio.</p>');
+          screen('<h2>Resultados privados</h2><p>'+results.total+' boletas'+(results.adminVoted?' (incluida la de coordinación)':'')+'. Porcentajes sobre los votos de cada premio.</p>');
           control('Volver',()=>panel(state),true);
           groups.forEach((rows,i)=>{
             body.insertAdjacentHTML('beforeend','<h3>'+premios[i][0]+'</h3>'+(rows.length?rows.map(r=>'<div class="aw-result">'+avatar(r)+'<div><b>'+escape(r.nombre)+'</b><br>'+r.votos+' votos · '+r.porcentaje+' %'+(r.votos===rows[0].votos?' · '+(rows[1]?.votos===r.votos?'Empate':'Ganador'):'')+'</div></div>').join(''):'<p>Sin votos</p>'));
@@ -345,67 +358,178 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         else control(state.phase==='draft'?'Abrir votación':'Reanudar votación',()=>change('open'));
         control('Vista previa de la boleta',()=>run(()=>ballot(state)),true);
         if(state.phase!=='draft')control('Cerrar y preparar ceremonia',()=>{
-          if(confirm('¿Cerrar definitivamente la votación? Se ocultará para los jóvenes y podrás ver los resultados.'))change('close');
+          if(confirm((state.adminVoted?'':'Coordinación aún no ha votado. ' )+'¿Cerrar definitivamente la votación? Ya nadie podrá enviar su boleta.'))change('close');
         },true);
       }
+      control('Ensayar la gala con nombres ficticios',()=>{
+        const cast=['Ana López','Diego Marín','Luz Pérez'];
+        ceremony(premios.map((_,i)=>cast.map((_,j)=>({nombre:cast[(i+j)%3],votos:3-j}))),true);
+      },true);
       body.insertAdjacentHTML('beforeend','<details class="aw-guide"><summary>Consultar las 10 categorías</summary><ol>'+premios.map(([name],i)=>'<li><b>'+name+'</b><br>'+preguntas[i][0]+'</li>').join('')+'</ol></details>');
     }
 
-    function ceremony(groups){
+    function ceremony(groups,rehearsal=false){
       dialog.classList.add('aw-stage');
-      dialog.querySelector('.aw-head button').textContent='Salir de la ceremonia';
-      let audio;
-      function applause(){
+      const header=dialog.querySelector('.aw-head');
+      header.querySelector('b').textContent=rehearsal?'ENSAYO · Nombres ficticios':'Barrio Awards · 2026';
+      header.querySelector('button').textContent='Salir';
+      const mute=document.createElement('button');
+      mute.type='button';mute.className='aw-back';
+      header.insertBefore(mute,header.querySelector('button'));
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const trophy='<svg class="aw-cup" aria-hidden="true" viewBox="0 0 150 120" fill="none" stroke="currentColor" stroke-width="2">'+
+        '<path d="M45 17H20Q20 54 55 61M105 17H130Q130 54 95 61M42 10H108Q108 58 75 79Q42 58 42 10ZM75 79V100M56 101H94L100 109H50ZM27 109H42M108 109H123"/>'+
+        '<path fill="currentColor" stroke="none" d="M75 20Q78 38 92 40Q78 42 75 61Q72 42 58 40Q72 38 75 20M16 57L18 64L25 66L18 68L16 76L14 68L7 66L14 64ZM134 57L136 64L143 66L136 68L134 76L132 68L125 66L132 64Z"/></svg>';
+      let timer,audio,enabled=false,primary,lockedUntil=0;
+      let track;
+      function silence(){
+        track?.disconnect();
+        track=null;
+      }
+      function stop(){
+        clearTimeout(timer);
+        stopAudio();
+      }
+      function chime(notes){
+        if(!enabled)return;
         try{
-          if(!audio || audio.state==='closed')audio=new AudioContext();
+          const Audio=window.AudioContext || window.webkitAudioContext;
+          if(!audio)audio=new Audio();
           audio.resume().catch(()=>{});
-          const sound=audio.createBuffer(1,Math.floor(audio.sampleRate*2.3),audio.sampleRate);
+          silence();
+          track=audio.createGain();
+          track.connect(audio.destination);
+          const now=audio.currentTime;
+          for(const [freq,start,duration,level] of notes){
+            const sound=audio.createOscillator(),volume=audio.createGain();
+            sound.frequency.value=freq;
+            const t=now+start;
+            volume.gain.setValueAtTime(.0001,t);
+            volume.gain.exponentialRampToValueAtTime(level,t+.025);
+            volume.gain.exponentialRampToValueAtTime(.0001,t+duration);
+            sound.connect(volume);volume.connect(track);
+            sound.start(t);sound.stop(t+duration+.05);
+          }
+        }catch{stopAudio()}
+      }
+      function stopAudio(){
+        silence();
+        enabled=false;mute.textContent='Activar sonido';mute.setAttribute('aria-pressed','false');
+        if(audio){audio.close().catch(()=>{});audio=null}
+      }
+      stopAudio();
+      mute.onclick=()=>{
+        if(enabled)return stopAudio();
+        enabled=true;mute.textContent='Silenciar';mute.setAttribute('aria-pressed','true');
+        chime([[523,0,.7,.09],[784,.16,1,.08]]);
+      };
+      const fanfare=()=>chime([523,659,784,1047,1319,1568].map((f,j)=>[f,j*.115,1.85,.085]));
+      function celebrate(){
+        fanfare();
+        sparkle();
+        if(!enabled || !audio || !track)return;
+        try{
+          const rate=audio.sampleRate;
+          const sound=audio.createBuffer(1,Math.floor(rate*2.5),rate);
           const data=sound.getChannelData(0);
-          for(let i=0;i<165;i++){
-            const start=Math.floor(Math.random()*audio.sampleRate*2);
-            for(let j=0;j<.07*audio.sampleRate;j++){
-              data[start+j]+=(Math.random()-.5)*.22*Math.exp(-j/(.012*audio.sampleRate))*(1-start/data.length);
+          for(let n=0;n<180;n++){
+            const start=Math.floor(Math.random()*rate*2.2);
+            for(let j=0;j<.07*rate;j++){
+              data[start+j]+=(Math.random()-.5)*.19*Math.exp(-j/(.012*rate))*(1-start/data.length);
             }
           }
-          const src=audio.createBufferSource();src.buffer=sound;src.connect(audio.destination);src.start();
+          const applause=audio.createBufferSource();
+          applause.buffer=sound;applause.connect(track);applause.start(audio.currentTime+.48);
         }catch{}
       }
-      dialog.addEventListener('close',()=>audio?.close().catch(()=>{}),{once:true});
-      function stage(i,step){
-        const group=groups[i];
-        if(step===0){
-          screen(heading(i));
-          control(group.length?'Conocer a los nominados':'Continuar',()=>stage(i,1));
-          if(i)control('Premio anterior',()=>stage(i-1,0),true);
-          return;
-        }
-        const reveal=step===2;
-        const list=reveal?group.filter(r=>r.votos===group[0].votos):group.filter((r,n)=>n<3||r.votos===group[2].votos).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-        const label=!group.length?'Sin votos':reveal?(list.length>1?'¡Empate! Comparten el premio':'Y el premio es para…'):'Nominaciones';
-        screen('<p class="aw-label">'+premios[i][0]+'</p><h2>'+label+'</h2><div class="aw-names">'+list.map(p=>'<div>'+avatar(p)+'<strong>'+escape(p.nombre)+'</strong></div>').join('')+'</div>');
-        if(group.length&&!reveal){
-          control('✉  Abrir el sobre',()=>{applause();stage(i,2)});
-          control('Leer la categoría',()=>stage(i,0),true);
-          return;
-        }
-        if(reveal && !matchMedia('(prefers-reduced-motion: reduce)').matches){
-          for(let n=0;n<42;n++){
-            const paper=document.createElement('i');
-            paper.className='aw-confetti';
-            paper.style.left=Math.random()*98+'%';
-            paper.style.animationDelay=Math.random()*.8+'s';
-            body.append(paper);
-          }
-        }
-        if(i<9)control('Siguiente premio',()=>stage(i+1,0));
-        else control('Finalizar gala',()=>{
-          screen('<h2>¡Gracias, plebes!</h2><p>Jóvenes que Unen al Barrio · IMJU Escuinapa</p>');
-          control('Salir',close);
-        });
-        control('Repetir categoría',()=>stage(i,0),true);
+      dialog.addEventListener('close',stop,{once:true});
+      function scene(kind,html){
+        clearTimeout(timer);
+        primary=null;
+        lockedUntil=performance.now()+450;
+        body.dataset.scene=kind;
+        screen('<div class="aw-lights" aria-hidden="true"><i></i><i></i></div><div class="aw-frame">'+html+'</div><div class="aw-cues"></div>');
       }
-      screen('<p class="aw-label">IMJU Escuinapa · Posada</p><h2>Barrio Awards 2026</h2><p>Una noche de gala para quienes sobrevivieron a las jornadas de limpieza.</p>');
-      control('Comenzar',()=>stage(0,0));
+      function cue(label,fn,secondary=false){
+        const b=control(label,()=>{if(performance.now()>=lockedUntil)fn()},secondary);
+        body.querySelector('.aw-cues').append(b);
+        if(!secondary)primary=b;
+      }
+      dialog.addEventListener('keydown',e=>{
+        if(e.key==='ArrowRight' && !e.repeat && primary){
+          e.preventDefault();primary.click();
+        }
+      });
+      function sparkle(){
+        if(reduced)return;
+        const layer=body.querySelector('.aw-lights');
+        for(let n=0;n<58;n++){
+          const paper=document.createElement('i');
+          paper.className='aw-confetti';
+          paper.style.left=Math.random()*99+'%';
+          paper.style.animationDelay=Math.random()*1.3+'s';
+          paper.style.animationDuration=(2.2+Math.random()*1.7)+'s';
+          layer.append(paper);
+        }
+      }
+      function title(i){
+        scene('title',heading(i));
+        cue(groups[i].length?'Presentar nominaciones':'Continuar',()=>nominees(i));
+        if(i)cue('Premio anterior',()=>title(i-1),true);
+      }
+      function portraits(list){
+        return '<div class="aw-names">'+list.map((p,j)=>'<div style="--delay:'+Math.min(j*.22,1)+'s">'+
+          avatar(p)+'<strong>'+escape(p.nombre)+'</strong></div>').join('')+'</div>';
+      }
+      const award=i=>'<p class="aw-label">'+premios[i][0]+'</p>';
+      function nominees(i){
+        const group=groups[i];
+        if(!group.length){
+          scene('empty',award(i)+'<h2>Sin votos</h2>');
+          advance(i);return;
+        }
+        const list=group.filter((r,n)=>n<3 || r.votos===group[2].votos).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+        scene('nominees',award(i)+'<h2>Nominaciones</h2>'+portraits(list));
+        cue('Pasar al sobre',()=>envelope(i));
+        cue('Leer la categoría',()=>title(i),true);
+      }
+      function envelope(i){
+        scene('envelope',award(i)+'<div class="aw-envelope" aria-hidden="true"><i></i><b>BA</b></div><h2>Y el premio es para…</h2>');
+        cue('Abrir el sobre · 5 s',()=>{
+          const box=body.querySelector('.aw-envelope');
+          box.classList.add('aw-opening');
+          body.querySelector('.aw-frame').classList.add('aw-dim');
+          lockedUntil=performance.now()+500;
+          primary.textContent='Revelar ahora';
+          const reveal=()=>{
+            if(!dialog.open || !dialog.isConnected || !box.isConnected)return;
+            winner(i);
+          };
+          primary.onclick=()=>{if(performance.now()>=lockedUntil)reveal()};
+          const beats=Array.from({length:16},(_,j)=>[120+j*5,4.35*(1-Math.pow(1-j/16,1.8)),.22,.065+j*.004]);
+          chime(beats);
+          timer=setTimeout(reveal,5000);
+        });
+        cue('Volver a nominaciones',()=>{silence();nominees(i)},true);
+      }
+      function winner(i){
+        const group=groups[i],list=group.filter(r=>r.votos===group[0].votos);
+        scene('winner',award(i)+'<h2>'+(list.length>1?'¡Comparten el premio!':'¡Felicidades!')+'</h2>'+portraits(list));
+        celebrate();advance(i);
+      }
+      function advance(i){
+        if(i<premios.length-1)cue('Siguiente premio',()=>title(i+1));
+        else cue('Gran final',()=>{
+          scene('final',trophy+'<p class="aw-label">Barrio Awards · 2026</p><h2>¡Gracias, plebes!</h2><p>Por las risas, la chamba y cada mano que se levantó para ayudar. Ustedes hacen barrio.</p>');
+          celebrate();
+          cue('Salir de la gala',close);
+          cue('Volver al último premio',()=>title(i),true);
+        });
+        if(groups[i].length)cue('Repetir revelación',()=>envelope(i),true);
+        cue('Repetir categoría',()=>title(i),true);
+      }
+      scene('intro',trophy+'<p class="aw-label">IMJU Escuinapa · Posada 2026</p><h2>Barrio <em>Awards</em></h2><p>Una noche de gala para quienes sobrevivieron a las jornadas de limpieza.</p>');
+      cue('Comenzar la gala',()=>{fanfare();title(0)});
     }
     if(admin)run(async()=>panel(await request('status')));
     else run(ballot);

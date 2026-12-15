@@ -516,3 +516,104 @@ body:not([data-marca]) #login nav a:first-child,body[data-marca=mujer] #login na
 .awards .aw-roll span{flex:none;border-radius:20px;font-size:.88rem;padding:5px 10px;font-weight:700}
 .aw-voted{background:#d3f7dc;color:#11532f}
 .aw-wait{background:#ffebc2;color:#693808}
+
+/* Barrio Awards · noche de gala */
+.awards-launch,.awards:not(.aw-stage){
+  background:radial-gradient(ellipse at 90% 0,#722749a1,transparent 55%),linear-gradient(140deg,#28122c,#170f20 80%);
+  border-color:#d6a463;box-shadow:inset 0 1px #ffeaaf55,0 10px 28px #21102427
+}
+.awards-launch::before,.awards-launch::after{animation:awStar 2.3s ease-in-out 3 alternate}
+.awards button:not(.aw-choice,.aw-back,.aw-filters button){
+  background:linear-gradient(115deg,#efbd6e,#fff4c6 43%,#efc37b 80%,#ffe6ad);
+  box-shadow:inset 0 1px #fff7db,0 5px 12px #120b1936
+}
+.awards .aw-official{font-size:.95rem;border:1px solid #ce9b5b77;border-radius:14px;background:#f1be5e14;color:#ffe9b8;padding:11px 15px;margin:0 0 16px;text-align:center}
+.awards .aw-seal{display:grid;place-items:center;font:2.4rem Georgia;width:72px;height:72px;border-radius:50%;color:var(--oro);border:3px double;margin:12px 0 18px;animation:awPop .7s both}
+.awards .aw-step span:last-child:before{content:'✦ ';color:#ffe4a0}
+.awards .aw-step~h2,.awards .aw-example,.awards .aw-review{animation:awRise .35s ease-out both}
+.awards .aw-body progress{border:0;border-radius:10px;overflow:hidden;background:#ffffff22}
+.awards progress::-webkit-progress-bar{background:transparent}
+.awards progress::-webkit-progress-value{background:linear-gradient(95deg,#db9753,#ffe99c,#fffbe2,#ecba63);background-size:200% 100%;animation:awGlint 2s ease-out 2}
+.awards .aw-choice[aria-pressed=true]:after{animation:awPop .35s ease-out}
+.awards .aw-gallery .aw-choice[aria-pressed=true]{box-shadow:0 0 0 2px #ffd58099,0 0 24px #fcb43947}
+.awards .aw-choice[hidden]{display:none!important}
+.awards.aw-stage[open]{
+  display:flex;flex-direction:column;isolation:isolate;overflow:auto;
+  background:radial-gradient(ellipse at center 26%,#551c36 0,#270f27 46%,#100b19 90%);color:#fff1da
+}
+.awards.aw-stage .aw-head{position:relative;z-index:2;gap:8px;border:0;padding:10px 2vw;font-size:.9rem}
+.aw-stage .aw-head b{margin-right:auto;text-transform:uppercase;font-size:.8em;letter-spacing:.15em;text-align:left}
+.aw-stage .aw-head button{font-size:.88rem;padding:10px 15px;margin:0;flex:none}
+.aw-stage .aw-message:empty{display:none}
+.awards.aw-stage .aw-body{margin:0 auto;padding:0 2.5vw 3vh;width:100%;max-width:1640px;flex:auto;display:flex;flex-direction:column;justify-content:center}
+.aw-stage .aw-lights{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
+.aw-lights>i:nth-child(-n+2){position:absolute;top:-3%;left:-12%;height:118%;width:56%;transform-origin:50% 0;
+  background:linear-gradient(#ffeca257,#ffbb5c08 80%,transparent);clip-path:polygon(48% 0,52% 0,100% 100%,0 100%);
+  animation:awSweep 9s ease-in-out infinite alternate;transform:rotate(-18deg)}
+.aw-lights>i:nth-child(2){left:auto;right:-12%;animation-direction:alternate-reverse;animation-delay:-5s;transform:rotate(18deg)}
+.aw-lights:after,.aw-lights:before{content:'';position:absolute;inset:0;
+  background:radial-gradient(circle,#ffedb8 1px,transparent 1.6px) 0 0/157px 191px,radial-gradient(circle,#efb45d 1.2px,transparent 2px) 38px 0/271px 143px;
+  mask-image:linear-gradient(90deg,#000,transparent 37% 63%,#000);animation:awDust 10s ease-in-out infinite alternate}
+.aw-lights:after{inset:-70px;animation-delay:-5s;opacity:.35}
+.aw-stage .aw-frame{position:relative;margin:auto 0;padding:clamp(24px,5vh,64px) 4vw;animation:awRise .7s both}
+.aw-stage .aw-frame:before,.aw-stage .aw-frame:after{
+  content:'';position:absolute;inset:0;pointer-events:none;border:1px solid #eac586aa;
+  clip-path:polygon(0 0,31% 0,31% 14%,69% 14%,69% 0,100% 0,100% 100%,69% 100%,69% 86%,31% 86%,31% 100%,0 100%)
+}
+.aw-stage .aw-frame:after{inset:7px;border-color:#eac58670}
+.aw-stage .aw-frame p{font-size:clamp(1rem,min(2.4vw,4vh),2.2rem);max-width:54ch;margin:.75em auto 0;text-wrap:balance;line-height:1.36}
+.aw-stage .aw-frame p.aw-label{font:650 clamp(.85rem,1.45vw,1.7rem)/1.5 system-ui;letter-spacing:.18em;margin:0 auto 1.1em;color:#f9db9f}
+.aw-stage .aw-label:before,.aw-stage .aw-label:after{content:'✦';margin:0 .8em;color:#e8b967}
+.awards.aw-stage h2{
+  font:normal clamp(2.1rem,min(6.9vw,10vh),7.8rem)/1.05 Georgia,serif;margin:.1em auto .2em;letter-spacing:-.04em;
+  color:#ffecc3;text-wrap:balance;animation:awGlint 4s ease-in-out 1 both
+}
+@supports (background-clip:text){
+  .awards.aw-stage h2{background:linear-gradient(115deg,#ffedc7 10%,#f4c374 32%,#fffcee 41%,#f8cd87 52%,#ffedc7 80%) 0 0/230% 100%;background-clip:text;color:transparent}
+}
+.awards .aw-cup{width:clamp(80px,15vh,180px);color:#f3cc87;filter:drop-shadow(0 0 15px #ffb84660);animation:awPop 1s both;margin-bottom:.4em}
+.aw-stage [data-scene=intro] h2{font-size:clamp(3.5rem,min(10vw,15vh),11rem)}
+.aw-stage .aw-cues{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding-top:2.5vh}
+.aw-stage .aw-cues button{margin:0;padding:13px 22px;min-height:48px;font-size:clamp(1rem,1.18vw,1.35rem);border-radius:50px}
+.aw-stage .aw-cues button:first-child:after{content:'  →'}
+.aw-stage .aw-names{margin:3vh auto 0;gap:clamp(12px,2vw,36px)}
+.aw-stage .aw-names>div{align-content:start;max-width:460px;animation:awRise .7s ease-out var(--delay) both}
+.aw-stage .aw-names .avatar{border:4px double #fff0bd;box-shadow:0 0 0 5px #f8d7941f,0 12px 40px #11071699;object-position:50% 30%;background:#371829;color:#ffe2a0;width:clamp(90px,15vw,24vh);height:clamp(90px,15vw,24vh)}
+.aw-stage .aw-names strong{font:500 clamp(1.2rem,min(2.25vw,4.2vh),2.6rem)/1.15 Georgia,serif;text-wrap:balance}
+.aw-stage [data-scene=winner] .aw-names>div{max-width:900px;animation:awPop .85s both}
+.aw-stage [data-scene=winner] strong{font-size:clamp(2rem,min(4.6vw,7vh),5rem);color:#fff5d9}
+.aw-stage [data-scene=winner] .avatar{height:clamp(120px,29vh,340px);width:clamp(120px,29vh,340px);box-shadow:0 0 0 7px #ffc05933,0 0 52px #ffc05966;margin-bottom:.25em}
+.aw-envelope{position:relative;isolation:isolate;width:min(54vw,40vh,420px);aspect-ratio:1.68;margin:5vh auto;background:#723242;border:1px solid #edc178;box-shadow:0 15px 48px #11071998;perspective:900px}
+.aw-envelope:before,.aw-envelope:after,.aw-envelope i{content:'';position:absolute;inset:0}
+.aw-envelope:before{z-index:1;background:linear-gradient(125deg,#ffd883,#ffefc7 46%,#c28c41);clip-path:polygon(0 0,50% 57%,100% 0,100% 100%,0 100%)}
+.aw-envelope:after{z-index:2;background:linear-gradient(145deg,#c58136 10%,#ffe7ab 56%,#d89d4d);clip-path:polygon(0 0,100% 0,50% 61%);transform-origin:top}
+.aw-envelope i{background:#fff4d6;inset:7%;z-index:0}
+.aw-envelope b{position:absolute;z-index:3;inset:55% auto auto 50%;transform:translate(-50%,-50%);display:grid;place-items:center;border:4px double #ffcf86;background:#7b2034;color:var(--oro);font:italic clamp(1rem,3vh,2rem) Georgia;width:21%;aspect-ratio:1;border-radius:50%}
+.aw-opening{animation:awSuspense 5s ease-in both}
+.aw-opening b{animation:awFade .6s 2.65s both}
+.aw-opening:after{animation:awFlap 1s 3.2s both}
+.aw-opening i{animation:awSlip .7s 4.2s both}
+@keyframes awRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes awPop{0%{opacity:0;transform:scale(.8)}70%{transform:scale(1.04)}100%{opacity:1;transform:none}}
+@keyframes awGlint{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes awStar{to{transform:scale(.7) rotate(60deg);opacity:.55}}
+@keyframes awSweep{from{transform:rotate(-27deg)}to{transform:rotate(27deg)}}
+@keyframes awDust{from{transform:translateY(0);opacity:.2}to{transform:translateY(-55px);opacity:.8}}
+@keyframes awSuspense{60%{transform:scale(1.08);box-shadow:0 0 60px #ffca6b55}100%{transform:scale(1.12);box-shadow:0 0 105px #ffe49caa}}
+@keyframes awFade{to{opacity:0}}
+@keyframes awFlap{to{transform:rotateX(170deg)}}
+@keyframes awSlip{to{transform:translateY(-47%)}}
+@media(max-width:640px){
+  .aw-stage .aw-frame p.aw-label{letter-spacing:.08em}
+  .aw-stage .aw-names>div{display:flex;align-items:center;flex-basis:100%;text-align:left}
+  .aw-stage [data-scene=winner] .aw-names>div{display:grid;text-align:center}
+  .aw-stage .aw-cues button{padding:11px 14px;font-size:.95rem}
+  .aw-stage .aw-head b{font-size:.73rem;letter-spacing:.04em}
+  .aw-stage .aw-head button{font-size:.8rem;padding:10px}
+  .awards.aw-stage .aw-body{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){
+  .awards *, .awards *:before,.awards *:after,.awards-launch:before,.awards-launch:after{animation:none!important;transition:none!important}
+}
+
+.aw-stage .aw-frame.aw-dim .aw-label{animation:awFade .7s 2.6s both}
