@@ -50,11 +50,15 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
   button.className='awards-launch';
   button.type='button';
   button.textContent='Barrio Awards 2026 · Administrar';
+  let demo=false;
   if(home){
     const state=await request('status');
     if(admin && state.phase==='archived')return;
     if(!host.isConnected)return;
-    if(!admin){
+    demo=!admin && state.demo===true;
+    if(demo){
+      button.textContent='Barrio Awards 2026 · Probar la boleta';
+    }else if(!admin){
       if(!state.open)return;
       button.textContent=state.voted?'Barrio Awards 2026 · Voto recibido':'Barrio Awards 2026 · Votar en la posada';
       button.disabled=state.voted;
@@ -108,9 +112,14 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
     }
 
     async function ballot(previewState){
-      const preview=Boolean(previewState);
+      const preview=demo || Boolean(previewState);
+      const exitPreview=()=>demo?close():panel(previewState);
+      const simulated=demo && !(await request('status')).open;
+      const loadPhotos=!admin && !simulated;
       let roster;
-      if(preview){
+      if(simulated){
+        roster=['Ana López','Diego Martínez','Carla Ruiz','Mateo Pérez'].map((nombre,i)=>({nombre,id:'demo'+i}));
+      }else if(admin){
         const {ids}=await request('preview');
         const allowed=new Set(ids);
         roster=people.filter(p=>allowed.has(p.id)).map(p=>({...p}));
@@ -119,7 +128,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       }
       if(!roster.length){
         screen('<h2>Sin candidatos disponibles</h2><p>Consulta con coordinación antes de votar.</p>');
-        if(preview)control('Volver al panel',()=>panel(previewState));
+        if(preview)control('Volver',exitPreview);
         return;
       }
       const votes=premios.map(()=>null);
@@ -163,7 +172,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       const retry=document.createElement('button');
       retry.type='button';retry.className='aw-back';retry.textContent='Volver a cargar fotos';retry.hidden=true;
       retry.onclick=()=>{retry.hidden=true;fetchPhotos()};
-      const observer=!preview && typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{
+      const observer=loadPhotos && typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{
         for(const entry of entries){
           if(!entry.isIntersecting)continue;
           observer.unobserve(entry.target);
@@ -179,14 +188,14 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         gallery.append(card);
         paint(person);
         if(observer)observer.observe(card);
-        else if(!preview)pending.add(person.id);
+        else if(loadPhotos)pending.add(person.id);
       }
       function banner(){
         if(!preview)return;
         const back=document.createElement('button');
         back.type='button';back.className='aw-back aw-preview';
-        back.textContent='Vista previa · Volver a administración';
-        back.onclick=()=>panel(previewState);
+        back.textContent=demo ? (simulated?'Prueba con nombres ficticios · Salir':'Prueba sin enviar votos · Salir') : 'Vista previa · Volver a administración';
+        back.onclick=exitPreview;
         body.prepend(back);
       }
       function pick(i,editing=false){
@@ -242,7 +251,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       function review(){
         const missing=votes.findIndex(id=>!byId.has(id));
         if(missing!==-1){pick(missing);return}
-        screen('<h2>Revisa tus 10 elecciones</h2><p>Toca un premio para cambiar tu elección. Una vez enviado, el voto es definitivo.</p>');
+        screen('<h2>Revisa tus 10 elecciones</h2><p>Toca un premio para cambiar tu elección. '+(preview?'Esta práctica termina aquí.':'Una vez enviado, el voto es definitivo.')+'</p>');
         banner();
         premios.forEach(([name],i)=>{
           const person=byId.get(votes[i]);
@@ -251,7 +260,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
           row.innerHTML='<span class="aw-thumb">'+avatar(person)+'</span><span><small>'+name+'</small><strong>'+escape(person.nombre)+'</strong></span><span>Cambiar</span>';
         });
         if(preview){
-          control('Terminar vista previa',()=>panel(previewState));
+          control('Terminar vista previa',exitPreview);
           return;
         }
         control('Confirmar y enviar mi voto secreto',()=>run(async()=>{
@@ -262,7 +271,39 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         }));
       }
       pick(0);
-      if(!observer&&!preview)fetchPhotos();
+      if(!observer&&loadPhotos)fetchPhotos();
+    }
+
+    async function participation(filter='all',query=''){
+      const {people:roster,phase,total}=await request('participation');
+      const voted=roster.filter(p=>p.voted).length;
+      const pending=roster.length-voted;
+      screen('<h2>Participación</h2><p>'+voted+' de '+roster.length+' jóvenes activos ya votaron. Las elecciones son secretas.</p>'+
+        '<div class="aw-filters" role="group" aria-label="Filtrar participación">'+
+        '<button data-filter="all">Todos ('+roster.length+')</button>'+
+        '<button data-filter="yes">Ya votaron ('+voted+')</button>'+
+        '<button data-filter="no">Pendientes ('+pending+')</button></div>'+
+        '<label>Buscar por nombre o apellido<input type="search" autocomplete="off" placeholder="Escribe para buscar"></label>'+
+        '<div class="aw-follow"></div><ul class="aw-roll"></ul>');
+      const search=body.querySelector('input');
+      const list=body.querySelector('.aw-roll');
+      const filters=body.querySelectorAll('[data-filter]');
+      search.value=query;
+      const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      function show(){
+        for(const b of filters)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
+        const parts=normalize(search.value.trim()).split(/\s+/);
+        const rows=roster.filter(p=>(filter==='all'||p.voted===(filter==='yes')) &&
+          parts.every(word=>normalize(p.nombre).includes(word)));
+        list.innerHTML=rows.map(p=>'<li><b>'+escape(p.nombre)+'</b><span class="'+(p.voted?'aw-voted':'aw-wait')+'">'+
+          (p.voted?'✓ Ya votó':'Pendiente')+'</span></li>').join('')||'<li>Sin coincidencias</li>';
+      }
+      for(const b of filters)b.onclick=()=>{filter=b.dataset.filter;show()};
+      search.oninput=show;
+      const actions=body.querySelector('.aw-follow');
+      actions.append(control('Volver',()=>panel({phase,total}),true),
+        control('Actualizar lista',()=>run(()=>participation(filter,search.value))));
+      show();
     }
 
     function panel(state){
@@ -279,6 +320,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       function change(action){
         run(async()=>panel(await request(action)));
       }
+      control('Ver quién votó y quién falta',()=>run(()=>participation()),true);
       if(['closed','archived'].includes(state.phase)){
         control('Iniciar ceremonia',()=>run(async()=>{
           const results=await request('results');
@@ -302,7 +344,6 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         if(state.phase==='open')control('Pausar votación',()=>change('pause'));
         else control(state.phase==='draft'?'Abrir votación':'Reanudar votación',()=>change('open'));
         control('Vista previa de la boleta',()=>run(()=>ballot(state)),true);
-        control('Actualizar participación',()=>change('status'),true);
         if(state.phase!=='draft')control('Cerrar y preparar ceremonia',()=>{
           if(confirm('¿Cerrar definitivamente la votación? Se ocultará para los jóvenes y podrás ver los resultados.'))change('close');
         },true);

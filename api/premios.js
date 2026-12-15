@@ -15,12 +15,16 @@ function validId(id) {
 }
 
 const profileFields = ['activo','muestra','nombre','usuario','usuarioAcceso'];
-function exampleAccount(person) {
-  if (!person || person.muestra) return true;
+function fernandoDemo(person) {
+  if (!person) return false;
   const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
     .toLowerCase().replace(/[^a-z]+/g,' ').replace(/\b(?:cuenta|de prueba|prueba|muestra|ejemplo)\b/g,' ').replace(/\s+/g,' ').trim();
   const aliases = ['fernando zavala','fernando salgado zavala','zavala fernando','salgado zavala fernando'];
   return [person.nombre,person.usuario,person.usuarioAcceso].some(value=>aliases.includes(normalize(value)));
+}
+
+function exampleAccount(person) {
+  return person?.muestra || fernandoDemo(person);
 }
 
 function eligible(person) {
@@ -43,6 +47,10 @@ function decode(snapshot, key) {
   return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString());
 }
 
+function receiptFor(id) {
+  return createHash('sha256').update(pollPath + '/' + id).digest('hex');
+}
+
 async function handle(db, uid, body, key) {
   const ref = db.doc(pollPath);
   const profiles = db.collection('participantes');
@@ -52,16 +60,18 @@ async function handle(db, uid, body, key) {
     check(access?.activo && access.listo && validId(access.participante),403,'Se requiere una cuenta activa del IMJU.');
     const admin = access.participante === 'ADMIN';
     const id = access.participante;
-    if (!admin && !eligible((await tx.get(profiles.doc(id))).data())) {
+    const profile = admin ? null : (await tx.get(profiles.doc(id))).data();
+    if (!admin && (!profile?.activo || (profile.muestra && !fernandoDemo(profile)))) {
       if (operation==='status') return {open:false};
       check(false,403,'Participación no disponible.');
     }
+    const demo = fernandoDemo(profile);
     const poll = decode(await tx.get(ref), key);
-    const receipt = createHash('sha256').update(pollPath + '/' + id).digest('hex');
+    const receipt = receiptFor(id);
     const voted = poll.receipts.includes(receipt);
     if (operation === 'status') {
       if (admin) return {phase:poll.phase, total:poll.receipts.length};
-      return {open:poll.phase === 'open', voted};
+      return {open:poll.phase === 'open', voted:!demo && voted, demo};
     }
     if (['open','pause','close','archive','results'].includes(operation)) {
       check(admin,403,'Solo coordinación puede realizar esta acción.');
@@ -81,13 +91,24 @@ async function handle(db, uid, body, key) {
       tx.set(ref,encode(poll,key));
       return {phase:poll.phase, total:poll.receipts.length};
     }
+    if (operation==='participation') {
+      check(admin,403,'Solo coordinación puede consultar la participación.');
+      const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));
+      const receipts = new Set(poll.receipts);
+      const people = roster.docs.filter(d=>eligible(d.data())).map(d=>({
+        nombre:d.data().nombre,
+        voted:receipts.has(receiptFor(d.id))
+      })).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+      return {people, phase:poll.phase, total:poll.receipts.length};
+    }
     if (admin && operation==='preview') {
       const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));
       return {ids:roster.docs.filter(d=>eligible(d.data())).map(d=>d.id)};
     }
     check(!admin && poll.phase === 'open',403,'La votación no está abierta.');
+    if (demo) check(['list','photos'].includes(operation),403,'La vista de prueba no registra votos.');
     if (operation === 'vote' && voted) return {voted:true};
-    check(!voted,409,'Tu participación ya quedó registrada.');
+    check(demo || !voted,409,'Tu participación ya quedó registrada.');
     if (operation === 'list') {
       const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));
       return {people:roster.docs.filter(d=>d.id!==id && eligible(d.data()))
