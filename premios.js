@@ -35,6 +35,107 @@ function ranking(counts,people){
   });
 }
 
+// El reparto se calcula una vez por función, sin guardar datos ni cambiar votos.
+function presenterPlan(roster,groups,specials,offset){
+  const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]+/g,' ').trim();
+  const matches=(person,name)=>{
+    const words=clean(person.nombre).split(' ');
+    return clean(name).split(' ').every(w=>words.includes(w));
+  };
+  const size=offset+specials.length;
+  const indexes=Array.from({length:size},(_,i)=>i);
+  const wins=indexes.map(i=>new Set());
+  const nominated=indexes.map(i=>new Set());
+  const allWinners=new Set();
+  for(const i of indexes){
+    if(i<offset){
+      const rows=groups[i]||[];
+      for(const row of rows){
+        if(row.votos===rows[0].votos)wins[i].add(row.id);
+        if(row.votos>=(rows[2]?.votos||0))nominated[i].add(row.id);
+      }
+    }else{
+      const prize=specials[i-offset];
+      for(const person of roster){
+        if(matches(person,prize.winner))wins[i].add(person.id);
+        if(prize.nominees.some(name=>matches(person,name)))nominated[i].add(person.id);
+        if(i===offset && prize.first && matches(person,prize.first))wins[i].add(person.id);
+      }
+    }
+    for(const id of wins[i])allWinners.add(id);
+  }
+  const pairs=indexes.map(()=>[null,null]);
+  const absent=new Set();
+  function order(i,id){
+    let hash=2166136261;
+    for(const c of id+':BA2026:'+i)hash=Math.imul(hash^c.charCodeAt(0),16777619);
+    return hash>>>0;
+  }
+  const candidates=indexes.map(i=>roster.filter(p=>!wins[i].has(p.id)).sort((a,b)=>
+    Number(nominated[i].has(a.id))-Number(nominated[i].has(b.id)) ||
+    Number(allWinners.has(a.id))-Number(allWinners.has(b.id)) ||
+    order(i,a.id)-order(i,b.id) || a.id.localeCompare(b.id)));
+  const active=indexes.filter(i=>i>=offset || groups[i]?.length);
+  function fill(from=0){
+    const taken=new Set(),owner=new Map(),slots=[];
+    for(const i of active)for(const j of [0,1]){
+      if(i>from)pairs[i][j]=null;
+      const p=pairs[i][j];
+      if(p)taken.add(p.id);
+      else if(i>=from)slots.push({i,j});
+    }
+    // Primero se buscan parejas distintas entre quienes no reciben premios.
+    // Si hay pocos jóvenes, se permite presentar otra categoría.
+    function place(slot,allowOtherWinners,seen){
+      const {i,j}=slot;
+      const options=candidates[i].filter(p=>!absent.has(p.id) && !taken.has(p.id) &&
+        !nominated[i].has(p.id) && (allowOtherWinners || !allWinners.has(p.id)));
+      for(const busy of [false,true])for(const person of options){
+        if(seen.has(person.id) || owner.has(person.id)!==busy)continue;
+        seen.add(person.id);
+        if(!busy || place(owner.get(person.id),allowOtherWinners,seen)){
+          owner.set(person.id,slot);
+          pairs[i][j]=person;
+          return true;
+        }
+      }
+      return false;
+    }
+    for(const mode of [false,true])for(const slot of slots){
+      if(!pairs[slot.i][slot.j])place(slot,mode,new Set());
+    }
+    const uses=new Map();
+    for(const pair of pairs)for(const p of pair)if(p)uses.set(p.id,(uses.get(p.id)||0)+1);
+    const previousPairs=new Set();
+    for(const i of active){
+      const pair=pairs[i];
+      if(i>=from)for(const j of [0,1]){
+        if(pair[j])continue;
+        const other=pair[1-j];
+        const score=p=>[
+          Number(nominated[i].has(p.id)),
+          Number(previousPairs.has([p.id,other?.id].sort().join('|'))),
+          Number(pairs[i-1]?.some(q=>q?.id===p.id)),
+          uses.get(p.id)||0,Number(allWinners.has(p.id))
+        ].reduce((n,v)=>n*32+v,0);
+        const [pick]=candidates[i].filter(p=>p.id!==other?.id && !absent.has(p.id))
+          .sort((a,b)=>score(a)-score(b));
+        if(pick){pair[j]=pick;uses.set(pick.id,(uses.get(pick.id)||0)+1)}
+      }
+      if(pair.every(Boolean))previousPairs.add(pair.map(p=>p.id).sort().join('|'));
+    }
+  }
+  fill();
+  function replace(i,j){
+    const old=pairs[i][j];
+    if(!old)return false;
+    absent.add(old.id);pairs[i][j]=null;
+    fill(i);
+    return true;
+  }
+  return {pairs,replace};
+}
+
 export async function premiosBarrio({host,admin,user,people,escape,avatar,home}){
   const request=async(action,params={})=>{
     const token=await user.getIdToken();
@@ -417,7 +518,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       const prepare=async()=>{
         const results=await request('results',{ceremony:true});
         if(results.specials?.length!==3)throw Error('Actualiza la página para cargar los premios especiales.');
-        return {groups:ranking(results.counts,people),specials:results.specials};
+        return {groups:ranking(results.counts,people),specials:results.specials,presenterIds:results.presenterIds};
       };
       let cached;
       try{
@@ -425,7 +526,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
           const data=(await cached) || await prepare();
           if(ended || !dialog.open || !dialog.isConnected)return;
           leave();
-          ceremony(data.groups,data.specials);
+          ceremony(data.groups,data.specials,false,data.presenterIds);
         }});
         if(['closed','archived'].includes(state.phase))cached=prepare().catch(()=>null);
       }catch(error){cleanup();throw error}
@@ -454,7 +555,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       if(['closed','archived'].includes(state.phase)){
         control('Iniciar ceremonia',()=>run(async()=>{
           const results=await request('results',{ceremony:true});
-          ceremony(ranking(results.counts,people),results.specials);
+          ceremony(ranking(results.counts,people),results.specials,false,results.presenterIds);
         }));
         if(state.phase==='closed')control('Archivar y quitar de Inicio',()=>run(async()=>{
           const archived=await request('archive');
@@ -481,6 +582,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
           if(confirm((state.adminVoted?'':'Coordinación aún no ha votado. ' )+'¿Cerrar definitivamente la votación? Ya nadie podrá enviar su boleta.'))change('close');
         },true);
       }
+      body.insertAdjacentHTML('beforeend','<details class="aw-guide"><summary>Cómo llamar a quienes presentan</summary><p>Avanza desde el título para llamar a dos jóvenes. Cuando estén al frente, avanza otra vez para iniciar las nominaciones. La primera persona las presenta y la segunda anuncia el resultado al abrir el sobre.</p><p>Si alguien falta, pulsa 1 o 2 en el teclado según su posición. El reemplazo se mantiene durante esta presentación. Si faltan personas disponibles, el turno lo toma coordinación. Los ensayos usan presentadores ficticios.</p></details>');
       control('Ensayar los 3 especiales con nombres reales',()=>run(async()=>{
         const {specials}=await request('specialRehearsal');
         ceremony([],specials,true);
@@ -493,11 +595,17 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       body.insertAdjacentHTML('beforeend','<details class="aw-guide"><summary>Consultar las 10 categorías</summary><ol>'+premios.map(([name],i)=>'<li><b>'+name+'</b><br>'+preguntas[i][0]+'</li>').join('')+'</ol></details>');
     }
 
-    function ceremony(groups,specials,rehearsal=false){
+    function ceremony(groups,specials,rehearsal=false,presenterIds=[]){
       if(!specials || specials.length!==3)throw Error('Actualiza la página para cargar los premios especiales.');
       const specialOnly=!groups.length;
       const offset=premios.length;
       const total=offset+specials.length;
+      const ids=new Set(presenterIds);
+      const roster=rehearsal
+        ? ['Renata','Gabriel','Camila','Samuel','Irene','Bruno','Elena','Nicolás'].map((nombre,i)=>({id:'demo'+i,nombre}))
+        : people.filter(p=>ids.has(p.id) && p.activo===true && !p.muestra && p.nombre?.trim());
+      const hosts=presenterPlan(roster,groups,specials,offset);
+      let replaceHost=null;
       const descriptions=[
         'Por abrir espacios para que se escuche la voz de los jóvenes de Escuinapa.',
         'Por recibir a cada persona con una sonrisa desde primera hora.',
@@ -588,6 +696,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
         serial++;
         previous=back;
         primary=null;
+        replaceHost=null;
         lockedUntil=performance.now()+450;
         body.dataset.scene=kind;
         screen('<div class="aw-lights" aria-hidden="true"><i></i><i></i></div><div class="aw-frame">'+html+'</div><div class="aw-cues"></div>');
@@ -614,6 +723,11 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       dialog.addEventListener('keydown',e=>{
         if(!dialog.open || e.altKey || e.ctrlKey || e.metaKey || e.isComposing)return;
         if(e.key==='Tab'){keyboardFocus=true;showControls();return}
+        if(replaceHost && (e.key==='1' || e.key==='2')){
+          e.preventDefault();e.stopPropagation();
+          if(!e.repeat && !busy && performance.now()>=lockedUntil)replaceHost(Number(e.key)-1);
+          return;
+        }
         if(e.key==='F5'){
           e.preventDefault();
           if(body.dataset.scene!=='intro' && body.dataset.scene!=='specials')return;
@@ -660,8 +774,25 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       function title(i){
         const html=i<offset?heading(i):'<p class="aw-label">Reconocimiento especial · '+(i+1)+' de '+total+'</p><h2>'+lineup[i][0]+'</h2><p>'+lineup[i][1]+'</p>';
         scene('title',html,i===0?intro:i===offset?interlude:()=>outcome(i-1));
-        cue(i>=offset || groups[i].length?'Presentar nominaciones':'Continuar',()=>present(i));
+        const hasPrize=i>=offset || groups[i].length>0;
+        cue(hasPrize?'Llamar a presentar':'Continuar',()=>hasPrize?callHosts(i):outcome(i));
         if(i && !(specialOnly && i===offset))cue('Premio anterior',()=>title(i-1),true);
+      }
+      function callHosts(i){
+        const pair=hosts.pairs[i];
+        const roles=['Presenta las nominaciones','Anuncia el resultado'];
+        const cards=pair.map((p,j)=>{
+          const person=p || {nombre:'Coordinación'};
+          return '<div style="--delay:'+j*.25+'s">'+avatar(person)+
+            '<strong>'+escape(person.nombre)+'</strong><span class="aw-role">'+roles[j]+'</span></div>';
+        }).join('');
+        scene('hosts',award(i)+'<h2>¡Pasen al escenario!</h2><div class="aw-names aw-hosts">'+cards+'</div>',()=>title(i));
+        chime([[392,0,1.2,.045],[523,.15,1.4,.06],[659,.35,1.6,.06],[784,.52,2,.055]]);
+        replaceHost=j=>{if(hosts.replace(i,j))callHosts(i)};
+        cue('Presentar nominaciones',()=>present(i));
+        pair.forEach((person,j)=>{
+          if(person)cue('Sustituir '+(j+1),()=>replaceHost(j),true);
+        });
       }
       function portraits(list){
         return '<div class="aw-names">'+list.map((p,j)=>'<div style="--delay:'+Math.min(j*.22,1)+'s">'+
@@ -693,7 +824,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       function spotlight(i,list,j,hold=false){
         const person=list[j];
         const next=()=>j+1<list.length?spotlight(i,list,j+1):nominees(i,list);
-        const prev=()=>j?spotlight(i,list,j-1,true):title(i);
+        const prev=()=>j?spotlight(i,list,j-1,true):callHosts(i);
         const portrait=i>=offset?monogram(person.nombre):avatar(person);
         const counter=String(j+1).padStart(2,'0')+' / '+String(list.length).padStart(2,'0');
         scene('solo',award(i)+'<div class="aw-spot">'+wings+'<div class="aw-portrait">'+portrait+'</div></div>'+

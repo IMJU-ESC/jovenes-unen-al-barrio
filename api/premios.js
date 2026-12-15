@@ -110,7 +110,10 @@ async function handle(db, uid, body, key) {
           return {phase:poll.phase,copies};
         }
         const result={total:poll.receipts.length, adminVoted:voted, counts};
-        if(body.ceremony===true)result.specials=galaSpecials();
+        if(body.ceremony===true){
+          result.specials=galaSpecials();
+          result.presenterIds=roster.docs.filter(d=>eligible(d.data())).map(d=>d.id);
+        }
         return result;
       }
       const allowed = {open:['draft','paused'], pause:['open'], close:['open','paused'], archive:['closed']};
