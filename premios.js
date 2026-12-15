@@ -384,6 +384,53 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       control('Volver a administración',()=>run(async()=>panel(await request('status'))),true);
     }
 
+    async function waitingRoom(state){
+      const {mountPosada}=await import('./posada.js?v=posada30');
+      if(!dialog.open || !dialog.isConnected)return;
+      message.textContent='';
+      const host=document.createElement('div');
+      const wasFull=Boolean(document.fullscreenElement);
+      dialog.classList.add('aw-holding');
+      dialog.setAttribute('aria-label','Posada IMJU 2026');
+      dialog.append(host);
+      let dispose,ended=false;
+      function leave(){
+        if(ended)return;
+        ended=true;
+        dispose?.();host.remove();
+        dialog.classList.remove('aw-holding');
+        dialog.setAttribute('aria-label','Barrio Awards 2026');
+      }
+      function exitFull(){
+        if(!wasFull && document.fullscreenElement===document.documentElement)
+          document.exitFullscreen().catch(()=>{});
+      }
+      function back(){
+        leave();exitFull();
+        dialog.removeEventListener('close',cleanup);
+        panel(state);
+        run(async()=>panel(await request('status')));
+      }
+      function cleanup(){leave();exitFull()}
+      dialog.addEventListener('close',cleanup,{once:true});
+      // Si se cerró la votación, preparar la gala mientras se proyecta el fondo.
+      const prepare=async()=>{
+        const results=await request('results',{ceremony:true});
+        if(results.specials?.length!==3)throw Error('Actualiza la página para cargar los premios especiales.');
+        return {groups:ranking(results.counts,people),specials:results.specials};
+      };
+      let cached;
+      try{
+        dispose=mountPosada(host,{back,start:async()=>{
+          const data=(await cached) || await prepare();
+          if(ended || !dialog.open || !dialog.isConnected)return;
+          leave();
+          ceremony(data.groups,data.specials);
+        }});
+        if(['closed','archived'].includes(state.phase))cached=prepare().catch(()=>null);
+      }catch(error){cleanup();throw error}
+    }
+
     function panel(state){
       const labels={draft:'Por abrir',paused:'En pausa',open:'Votación abierta',closed:'Votación cerrada',archived:'Gala archivada'};
       const tips={
@@ -401,6 +448,7 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       if(state.adminVoted)body.insertAdjacentHTML('beforeend','<p class="aw-official">✓ Voto de coordinación incluido en el total</p>');
       else if(state.phase==='open')control('Emitir mi voto oficial',()=>run(()=>ballot()));
       control('Ver quién votó y quién falta',()=>run(()=>participation()),true);
+      control('Proyectar fondo · Posada IMJU 2026',()=>run(()=>waitingRoom(state)));
       control('Ver empates sin nombres',()=>run(printSummary));
       control('Imprimir premios',()=>printAwards(state),true);
       if(['closed','archived'].includes(state.phase)){
