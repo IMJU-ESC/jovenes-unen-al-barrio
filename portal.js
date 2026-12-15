@@ -154,6 +154,20 @@ function draw(admin){
   };
   const view=el('view'), reload=async message=>{dirty=false;await load(auth.currentUser);notice(message)};
   if(page==='inicio')dashboard(view,admin,monthly);
+  const galaEnInicio=page==='inicio' && (admin || (people[0]?.activo && !people[0].muestra));
+  if(!dependencia && (galaEnInicio || (admin && page==='cuenta')) && !location.hostname.endsWith('.github.io')){
+    const user=auth.currentUser;
+    import('./premios.js?v=gala22').then(({premiosBarrio})=>{
+      if(view.isConnected)return premiosBarrio({host:view,admin,user,people,escape,avatar,home:page==='inicio'});
+    }).catch(()=>{
+      if(!view.isConnected || !navigator.onLine)return;
+      const retry=document.createElement('button');
+      retry.className='light';
+      retry.textContent='Reintentar conexión con Barrio Awards';
+      retry.onclick=()=>{if(guard())draw(admin)};
+      view.append(retry);
+    });
+  }
   if(page==='gafete'&&people[0])badge(view,people[0]);
   if(page==='qr'||page==='lista')attendanceView(view,monthly,reload,page==='qr');
   if(page==='padron')directory(view,reload);
