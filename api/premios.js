@@ -51,6 +51,18 @@ function receiptFor(id) {
   return createHash('sha256').update(pollPath + '/' + id).digest('hex');
 }
 
+// Las menciones de la gala quedan fuera del padrón y de los contadores.
+function galaSpecials(){
+  const entries=JSON.parse(process.env.BARRIO_GALA_2026 || 'null');
+  check(Array.isArray(entries) && entries.length===3 && entries.every((row,i)=>
+    Array.isArray(row?.nominees) && row.nominees.length===(i?3:2) &&
+    row.nominees.every(name=>typeof name==='string' && name.trim()) &&
+    row.nominees.includes(row.winner) &&
+    (i!==0 || (row.nominees.includes(row.first) && row.first!==row.winner))
+  ),409,'Revisa la configuración de los premios especiales.');
+  return entries;
+}
+
 async function handle(db, uid, body, key) {
   const ref = db.doc(pollPath);
   const profiles = db.collection('participantes');
@@ -60,6 +72,10 @@ async function handle(db, uid, body, key) {
     check(access?.activo && access.listo && validId(access.participante),403,'Se requiere una cuenta activa del IMJU.');
     const admin = access.participante === 'ADMIN';
     const id = access.participante;
+    if(operation==='specialRehearsal'){
+      check(admin,403,'Ensayo exclusivo de coordinación.');
+      return {specials:galaSpecials()};
+    }
     const profile = admin ? null : (await tx.get(profiles.doc(id))).data();
     if (!admin && (!profile?.activo || (profile.muestra && !fernandoDemo(profile)))) {
       if (operation==='status') return {open:false};
@@ -84,7 +100,9 @@ async function handle(db, uid, body, key) {
         const counts = poll.counts.map(group=>Object.fromEntries(
           Object.entries(group).filter(([candidate])=>!excluded.has(candidate))
         ));
-        return {total:poll.receipts.length, adminVoted:voted, counts};
+        const result={total:poll.receipts.length, adminVoted:voted, counts};
+        if(body.ceremony===true)result.specials=galaSpecials();
+        return result;
       }
       const allowed = {open:['draft','paused'], pause:['open'], close:['open','paused'], archive:['closed']};
       check(allowed[operation].includes(poll.phase),409,'El estado cambió. Actualiza el panel.');
