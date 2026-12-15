@@ -157,7 +157,7 @@ function draw(admin){
   const galaEnInicio=page==='inicio' && (admin || (people[0]?.activo && !people[0].muestra));
   if(!dependencia && (galaEnInicio || (admin && page==='cuenta')) && !location.hostname.endsWith('.github.io')){
     const user=auth.currentUser;
-    import('./premios.js?v=gala22').then(({premiosBarrio})=>{
+    import('./premios.js?v=boleta23').then(({premiosBarrio})=>{
       if(view.isConnected)return premiosBarrio({host:view,admin,user,people,escape,avatar,home:page==='inicio'});
     }).catch(()=>{
       if(!view.isConnected || !navigator.onLine)return;

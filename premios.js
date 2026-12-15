@@ -11,6 +11,19 @@ const premios = [
   ['Corazón de Barrio','El máximo reconocimiento de la noche. Para quien representa el compromiso, la empatía, la actitud y el espíritu de Jóvenes que Unen al Barrio.']
 ];
 
+const preguntas = [
+  ['¿Quién llega tarde con más estilo?', 'Dice «ya voy por el Malecón» y todavía anda buscando la otra chancla.'],
+  ['¿Quién se entera primero de todo?', 'Antes de que llegue el aviso al grupo, ya sabe dónde, a qué hora y hasta quién va a ir.'],
+  ['¿Quién hace reír a todo el grupo?', 'Piensa en quien suelta una ocurrencia y hasta barrer bajo el sol se vuelve divertido.'],
+  ['¿Quién trae el mejor estilo?', 'Hasta con la playera del programa y una escoba en la mano parece que va a desfilar.'],
+  ['¿Quién le pone más drama a una anécdota?', 'Le pasó algo de dos minutos y, cuando lo cuenta, ya llevas tres capítulos y un final de telenovela.'],
+  ['¿Quién siempre sale en las fotos o videos?', 'Abres las historias del IMJU y ahí está otra vez, con pose y todo.'],
+  ['¿Quién pasó de tímido a ser de los más participativos?', 'Al principio apenas saludaba. Hoy es quien arma la plática y anima a los demás.'],
+  ['¿Quién es la persona más trabajadora?', 'Piensa en quien se pone a chambear desde que llega y le sigue hasta dejar todo listo.'],
+  ['¿Quién se ofrece a ayudar a los demás?', 'Se fija en quién necesita una mano, presta sus herramientas o se queda a ayudarle a terminar.'],
+  ['¿Quién representa mejor el espíritu del barrio?', 'Elige a quien cumple, incluye a los nuevos y hace que el grupo deje algo bueno en la comunidad.']
+];
+
 function ranking(counts,people){
   const names=new Map(people.map(p=>[p.id,p]));
   return counts.map(group=>{
@@ -88,57 +101,181 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
       if(secondary)b.className='aw-back';
       b.onclick=()=>{if(!busy)fn()};
       body.append(b);
+      return b;
     }
     function heading(i){
       return '<p class="aw-label">'+(i<7?'Premios de la cura':'Grandes reconocimientos')+' · '+(i+1)+' de 10</p><h2>'+premios[i][0]+'</h2><p>'+premios[i][1]+'</p>';
     }
 
-    async function ballot(){
-      const {people:roster}=await request('list');
+    async function ballot(previewState){
+      const preview=Boolean(previewState);
+      let roster;
+      if(preview){
+        const {ids}=await request('preview');
+        const allowed=new Set(ids);
+        roster=people.filter(p=>allowed.has(p.id)).map(p=>({...p}));
+      }else{
+        roster=(await request('list')).people;
+      }
+      if(!roster.length){
+        screen('<h2>Sin candidatos disponibles</h2><p>Consulta con coordinación antes de votar.</p>');
+        if(preview)control('Volver al panel',()=>panel(previewState));
+        return;
+      }
       const votes=premios.map(()=>null);
-      const photos=new Map();
-      const chosen=id=>roster.find(p=>p.id===id);
-      function pick(i,editing=false){
-        screen(heading(i)+'<label>Elige a un compañero<select><option value="">Omitir esta categoría</option>'+
-          roster.map(p=>'<option value="'+escape(p.id)+'">'+escape(p.nombre)+'</option>').join('')+
-          '</select></label><div class="aw-person"></div>');
-        const select=body.querySelector('select'),preview=body.querySelector('.aw-person');
-        select.value=votes[i] || '';
-        function show(){
-          const p=chosen(select.value);
-          preview.innerHTML=p?avatar(p)+'<b>'+escape(p.nombre)+'</b>':'';
-          if(!p || photos.has(p.id))return;
-          request('photo',{id:p.id}).then(({foto})=>{
-            photos.set(p.id,true);p.foto=foto;
-            if(preview.isConnected && p.id===select.value)preview.innerHTML=avatar(p)+'<b>'+escape(p.nombre)+'</b>';
-          }).catch(()=>{});
+      const byId=new Map(roster.map(p=>[p.id,p]));
+      const fold=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      const gallery=document.createElement('div');
+      gallery.className='aw-gallery';
+      const cards=new Map();
+      const pending=new Set();
+      let fetching=false;
+      function paint(person){
+        const card=cards.get(person.id);
+        card.innerHTML=avatar(person)+'<strong>'+escape(person.nombre)+'</strong>';
+      }
+      async function fetchPhotos(){
+        if(fetching)return;
+        fetching=true;
+        try{
+          while(pending.size && dialog.open && dialog.isConnected){
+            const ids=Array.from(pending).slice(0,4);
+            ids.forEach(id=>pending.delete(id));
+            try{
+              const {photos}=await request('photos',{ids});
+              for(const {id,foto} of photos){
+                const person=byId.get(id);
+                if(!person)continue;
+                person.foto=foto;
+                paint(person);
+                body.querySelectorAll('[data-review]').forEach(row=>{
+                  if(row.dataset.review===id)row.querySelector('.aw-thumb').innerHTML=avatar(person);
+                });
+              }
+            }catch{
+              ids.forEach(id=>pending.add(id));
+              retry.hidden=false;
+              return;
+            }
+          }
+        }finally{fetching=false}
+      }
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='aw-back';retry.textContent='Volver a cargar fotos';retry.hidden=true;
+      retry.onclick=()=>{retry.hidden=true;fetchPhotos()};
+      const observer=!preview && typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          if(!entry.isIntersecting)continue;
+          observer.unobserve(entry.target);
+          pending.add(entry.target.dataset.id);
         }
-        select.onchange=()=>{votes[i]=select.value || null;dirty=votes.some(Boolean);show()};
-        show();
-        if(i>0&&!editing)control('Atrás',()=>pick(i-1),true);
-        const next=()=>editing||i===9?review():pick(i+1);
-        control(editing?'Volver al resumen':i===9?'Revisar mi voto':'Siguiente',next);
-        const skip=document.createElement('p');
-        skip.textContent='Puedes dejar categorías sin elegir. Enviarás tu voto al final.';
-        body.append(skip);
+        if(retry.hidden)fetchPhotos();
+      },{root:dialog,rootMargin:'200px'}):null;
+      dialog.addEventListener('close',()=>observer?.disconnect(),{once:true});
+      for(const person of roster){
+        const card=document.createElement('button');
+        card.type='button';card.className='aw-choice';card.dataset.id=person.id;
+        cards.set(person.id,card);
+        gallery.append(card);
+        paint(person);
+        if(observer)observer.observe(card);
+        else if(!preview)pending.add(person.id);
+      }
+      function banner(){
+        if(!preview)return;
+        const back=document.createElement('button');
+        back.type='button';back.className='aw-back aw-preview';
+        back.textContent='Vista previa · Volver a administración';
+        back.onclick=()=>panel(previewState);
+        body.prepend(back);
+      }
+      function pick(i,editing=false){
+        const [question,example]=preguntas[i];
+        screen('<div class="aw-step"><span>Categoría '+(i+1)+' de 10</span><span>'+premios[i][0]+'</span></div>'+
+          '<progress aria-label="Categorías elegidas" max="10" value="'+votes.filter(Boolean).length+'"></progress>'+
+          '<h2>'+question+'</h2><p class="aw-example">'+example+'</p>'+
+          '<label class="aw-search">Toca una foto para elegir<input type="search" placeholder="Buscar por nombre o apellido" autocomplete="off"></label>'+
+          '<p class="aw-empty" hidden>Prueba con otro nombre o apellido.</p>');
+        banner();
+        body.append(retry,gallery);
+        const footer=document.createElement('div');
+        footer.className='aw-continue';
+        footer.innerHTML='<span role="status"></span><div><button type="button" class="aw-back">Atrás</button><button type="button" class="aw-next"></button></div>';
+        body.append(footer);
+        const back=footer.querySelector('.aw-back'),next=footer.querySelector('.aw-next');
+        back.hidden=i===0&&!editing;
+        back.onclick=()=>editing?review():pick(i-1);
+        next.textContent=editing?'Volver al resumen':i===9?'Revisar mi voto':'Siguiente';
+        next.onclick=()=>{
+          if(!votes[i])return;
+          if(editing||i===9)review();else pick(i+1);
+        };
+        function selected(){
+          const chosen=byId.get(votes[i]);
+          next.disabled=!chosen;
+          footer.querySelector('span').textContent=chosen?'✓ '+chosen.nombre:'Elige a una persona para continuar';
+          body.querySelector('progress').value=votes.filter(Boolean).length;
+          for(const [id,card] of cards)card.setAttribute('aria-pressed',String(id===votes[i]));
+        }
+        for(const [id,card] of cards){
+          card.hidden=false;
+          card.onclick=()=>{
+            votes[i]=id;
+            dirty=!preview;
+            selected();
+          };
+        }
+        selected();
+        const search=body.querySelector('input');
+        search.oninput=()=>{
+          const words=fold(search.value.trim()).split(/\s+/);
+          let visible=0;
+          for(const person of roster){
+            const card=cards.get(person.id);
+            card.hidden=!words.every(word=>fold(person.nombre).includes(word));
+            if(!card.hidden)visible++;
+          }
+          body.querySelector('.aw-empty').hidden=visible>0;
+        };
+        dialog.scrollTop=0;
       }
       function review(){
-        screen('<h2>Revisa tus elecciones</h2><p>Toca una categoría para cambiarla. Al enviar, tu participación queda registrada y las elecciones se suman por categoría.</p>');
-        premios.forEach(([name],i)=>control(name+' · '+(chosen(votes[i])?.nombre||'Omitida'),()=>pick(i,true),true));
-        if(votes.some(Boolean))control('Confirmar y enviar mi voto secreto',()=>run(async()=>{
+        const missing=votes.findIndex(id=>!byId.has(id));
+        if(missing!==-1){pick(missing);return}
+        screen('<h2>Revisa tus 10 elecciones</h2><p>Toca un premio para cambiar tu elección. Una vez enviado, el voto es definitivo.</p>');
+        banner();
+        premios.forEach(([name],i)=>{
+          const person=byId.get(votes[i]);
+          const row=control('',()=>pick(i,true),true);
+          row.classList.add('aw-review');row.dataset.review=person.id;
+          row.innerHTML='<span class="aw-thumb">'+avatar(person)+'</span><span><small>'+name+'</small><strong>'+escape(person.nombre)+'</strong></span><span>Cambiar</span>';
+        });
+        if(preview){
+          control('Terminar vista previa',()=>panel(previewState));
+          return;
+        }
+        control('Confirmar y enviar mi voto secreto',()=>run(async()=>{
           await request('vote',{votes});
           dirty=false;button.disabled=true;button.textContent='Barrio Awards 2026 · Voto recibido';
-          screen('<h2>¡Listo, plebe!</h2><p>Tu voto quedó registrado. Nos vemos en la posada.</p>');
+          screen('<h2>¡Listo, plebe!</h2><p>Tus 10 elecciones quedaron registradas. Nos vemos en la posada.</p>');
           control('Volver al inicio',close);
         }));
-        else message.textContent='Elige al menos una categoría para enviar.';
       }
       pick(0);
+      if(!observer&&!preview)fetchPhotos();
     }
 
     function panel(state){
       const labels={draft:'Por abrir',paused:'En pausa',open:'Votación abierta',closed:'Votación cerrada',archived:'Gala archivada'};
-      screen('<h2>'+labels[state.phase]+'</h2><p>'+state.total+' participantes · IMJU Escuinapa</p>');
+      const tips={
+        draft:'Revisa las fotos y las preguntas antes de abrir la votación.',
+        open:'Los jóvenes pueden votar desde Inicio. Pausa si necesitas interrumpir la votación.',
+        paused:'Puedes reanudar la votación o cerrarla para revelar los premios.',
+        closed:'Ya puedes ver los resultados o proyectar la ceremonia.',
+        archived:'La ceremonia y los resultados están disponibles en Accesos.'
+      };
+      screen('<p class="aw-label">IMJU Escuinapa · Coordinación</p><h2>'+labels[state.phase]+'</h2>'+
+        '<div class="aw-stats"><b>'+state.total+'<small>Participantes</small></b><b>10<small>Premios</small></b></div><p>'+tips[state.phase]+'</p>');
       function change(action){
         run(async()=>panel(await request(action)));
       }
@@ -158,19 +295,19 @@ export async function premiosBarrio({host,admin,user,people,escape,avatar,home})
           screen('<h2>Resultados privados</h2><p>'+results.total+' participantes. Porcentajes sobre los votos de cada premio.</p>');
           control('Volver',()=>panel(state),true);
           groups.forEach((rows,i)=>{
-            body.insertAdjacentHTML('beforeend','<h3>'+premios[i][0]+'</h3>'+(rows.length?rows.map(r=>'<p>'+escape(r.nombre)+' · '+r.votos+' votos · '+r.porcentaje+' %</p>').join(''):'<p>Sin votos</p>'));
+            body.insertAdjacentHTML('beforeend','<h3>'+premios[i][0]+'</h3>'+(rows.length?rows.map(r=>'<div class="aw-result">'+avatar(r)+'<div><b>'+escape(r.nombre)+'</b><br>'+r.votos+' votos · '+r.porcentaje+' %'+(r.votos===rows[0].votos?' · '+(rows[1]?.votos===r.votos?'Empate':'Ganador'):'')+'</div></div>').join(''):'<p>Sin votos</p>'));
           });
         }),true);
       }else{
         if(state.phase==='open')control('Pausar votación',()=>change('pause'));
         else control(state.phase==='draft'?'Abrir votación':'Reanudar votación',()=>change('open'));
+        control('Vista previa de la boleta',()=>run(()=>ballot(state)),true);
         control('Actualizar participación',()=>change('status'),true);
         if(state.phase!=='draft')control('Cerrar y preparar ceremonia',()=>{
           if(confirm('¿Cerrar definitivamente la votación? Se ocultará para los jóvenes y podrás ver los resultados.'))change('close');
         },true);
       }
-      if(state.phase==='archived')body.insertAdjacentHTML('beforeend','<p>La ceremonia y los resultados están disponibles en Accesos.</p>');
-      body.insertAdjacentHTML('beforeend','<ol>'+premios.map(([name])=>'<li>'+name+'</li>').join('')+'</ol>');
+      body.insertAdjacentHTML('beforeend','<details class="aw-guide"><summary>Consultar las 10 categorías</summary><ol>'+premios.map(([name],i)=>'<li><b>'+name+'</b><br>'+preguntas[i][0]+'</li>').join('')+'</ol></details>');
     }
 
     function ceremony(groups){

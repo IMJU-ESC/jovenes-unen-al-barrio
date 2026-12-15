@@ -14,8 +14,17 @@ function validId(id) {
   return typeof id === 'string' && id.length > 0 && id.length <= 512 && !id.includes('/') && id !== '.' && id !== '..';
 }
 
+const profileFields = ['activo','muestra','nombre','usuario','usuarioAcceso'];
+function exampleAccount(person) {
+  if (!person || person.muestra) return true;
+  const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toLowerCase().replace(/[^a-z]+/g,' ').replace(/\b(?:cuenta|de prueba|prueba|muestra|ejemplo)\b/g,' ').replace(/\s+/g,' ').trim();
+  const aliases = ['fernando zavala','fernando salgado zavala','zavala fernando','salgado zavala fernando'];
+  return [person.nombre,person.usuario,person.usuarioAcceso].some(value=>aliases.includes(normalize(value)));
+}
+
 function eligible(person) {
-  return person?.activo === true && !person.muestra;
+  return person?.activo === true && !exampleAccount(person);
 }
 
 // El documento contiene contadores y comprobantes de participación, sin boletas individuales.
@@ -43,7 +52,10 @@ async function handle(db, uid, body, key) {
     check(access?.activo && access.listo && validId(access.participante),403,'Se requiere una cuenta activa del IMJU.');
     const admin = access.participante === 'ADMIN';
     const id = access.participante;
-    if (!admin) check(eligible((await tx.get(profiles.doc(id))).data()),403,'Participación no disponible.');
+    if (!admin && !eligible((await tx.get(profiles.doc(id))).data())) {
+      if (operation==='status') return {open:false};
+      check(false,403,'Participación no disponible.');
+    }
     const poll = decode(await tx.get(ref), key);
     const receipt = createHash('sha256').update(pollPath + '/' + id).digest('hex');
     const voted = poll.receipts.includes(receipt);
@@ -55,7 +67,13 @@ async function handle(db, uid, body, key) {
       check(admin,403,'Solo coordinación puede realizar esta acción.');
       if (operation === 'results') {
         check(['closed','archived'].includes(poll.phase),409,'Primero cierra la votación.');
-        return {total:poll.receipts.length, counts:poll.counts};
+        // Filtrar también nominaciones de prueba que se recibieron antes de esta versión.
+        const roster = await tx.get(profiles.select(...profileFields));
+        const excluded = new Set(roster.docs.filter(d=>exampleAccount(d.data())).map(d=>'id:'+d.id));
+        const counts = poll.counts.map(group=>Object.fromEntries(
+          Object.entries(group).filter(([candidate])=>!excluded.has(candidate))
+        ));
+        return {total:poll.receipts.length, counts};
       }
       const allowed = {open:['draft','paused'], pause:['open'], close:['open','paused'], archive:['closed']};
       check(allowed[operation].includes(poll.phase),409,'El estado cambió. Actualiza el panel.');
@@ -63,13 +81,26 @@ async function handle(db, uid, body, key) {
       tx.set(ref,encode(poll,key));
       return {phase:poll.phase, total:poll.receipts.length};
     }
+    if (admin && operation==='preview') {
+      const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));
+      return {ids:roster.docs.filter(d=>eligible(d.data())).map(d=>d.id)};
+    }
     check(!admin && poll.phase === 'open',403,'La votación no está abierta.');
     if (operation === 'vote' && voted) return {voted:true};
     check(!voted,409,'Tu participación ya quedó registrada.');
     if (operation === 'list') {
-      const roster = await tx.get(profiles.where('activo','==',true).select('nombre','muestra'));
-      return {people:roster.docs.filter(d=>d.id!==id && !d.data().muestra)
+      const roster = await tx.get(profiles.where('activo','==',true).select(...profileFields));
+      return {people:roster.docs.filter(d=>d.id!==id && eligible(d.data()))
         .map(d=>({id:d.id,nombre:d.data().nombre})).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'))};
+    }
+    if (operation === 'photos') {
+      const ids = body.ids;
+      check(Array.isArray(ids) && ids.length>0 && ids.length<=4 &&
+        ids.every(candidate=>validId(candidate) && candidate!==id),400,'Selección inválida.');
+      const docs = await tx.getAll(...ids.map(candidate=>profiles.doc(candidate)),{
+        fieldMask:[...profileFields,'foto']
+      });
+      return {photos:docs.filter(d=>eligible(d.data())).map(d=>({id:d.id,foto:d.data().foto || ''}))};
     }
     if (operation === 'photo') {
       check(validId(body.id) && body.id!==id,400,'Selección inválida.');
@@ -79,13 +110,12 @@ async function handle(db, uid, body, key) {
     }
     check(operation==='vote',400,'Acción inválida.');
     const votes = body.votes;
-    check(Array.isArray(votes) && votes.length===categories && votes.some(Boolean),400,'Elige al menos una categoría.');
-    const selected = [...new Set(votes.filter(v=>v!==null))];
-    check(selected.every(v=>validId(v) && v!==id),400,'Revisa tus elecciones.');
-    const candidates = await tx.getAll(...selected.map(v=>profiles.doc(v)),{fieldMask:['activo','muestra']});
+    check(Array.isArray(votes) && votes.length===categories && votes.every(validId),400,'Selecciona una persona en cada una de las diez categorías.');
+    const selected = [...new Set(votes)];
+    check(!selected.includes(id),400,'Revisa tus elecciones.');
+    const candidates = await tx.getAll(...selected.map(v=>profiles.doc(v)),{fieldMask:profileFields});
     check(candidates.every(d=>eligible(d.data())),409,'El padrón cambió. Vuelve a abrir la votación.');
     votes.forEach((candidate,i)=>{
-      if (candidate===null) return;
       const counts = poll.counts[i];
       const name = 'id:' + candidate;
       counts[name] = (counts[name] || 0) + 1;
